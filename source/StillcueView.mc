@@ -10,6 +10,13 @@ class StillcueView extends PhoneView {
     private var big as Graphics.FontType;
     private var frame as Frame?;
     private var photoFrame as WatchUi.BitmapResource?;
+    private var patchFrame as Graphics.BufferedBitmap?;
+    private var reference as Number = -1;
+    private var tiles as Boolean = false;
+    private var meter as PreviewMeter?;
+    private var probe as Boolean = false;
+    private var binary as Boolean = false;
+    private var plain as Boolean = false;
     private var quick as Boolean = false;
     private var legacy as Boolean = false;
     private var missed as Number = 0;
@@ -93,6 +100,8 @@ class StillcueView extends PhoneView {
         buffer = null;
         frame = null;
         photoFrame = null;
+        patchFrame = null;
+        reference = -1;
     }
 
     function renderPreview() as Void {
@@ -110,7 +119,10 @@ class StillcueView extends PhoneView {
             buffer = frame;
             frame = image;
             photoFrame = null;
+            patchFrame = null;
+            reference = -1;
             pictureAt = System.getTimer();
+            if (meter != null) { meter.decoded(); }
             WatchUi.requestUpdate();
         }
     }
@@ -119,7 +131,12 @@ class StillcueView extends PhoneView {
         clearPreview();
         active = false;
         legacy = false;
+        meter = null;
+        probe = false;
+        binary = false;
         quick = false;
+        tiles = false;
+        plain = false;
         missed = 0;
         uncluttered = false;
         ticking = false;
@@ -199,11 +216,16 @@ class StillcueView extends PhoneView {
             factor == null || factor < 1 || factor > 3) { failed(); return; }
         var now = System.getTimer();
         active = true;
+        if (lastRequest.equals("sync")) {
+            meter = integer(packet["bench"]) == 1 ? new PreviewMeter(now) : null;
+            probe = integer(packet["wire"]) == 1;
+        }
         front = integer(packet["front"]) == 1;
         readZoom(packet,factor);
         supportsVideo = integer(packet["movie"]) == 1;
         wantsFrames = integer(packet["preview"]) == 1;
         quick = !legacy && nativeImages() && integer(packet["codec"]) == 2;
+        tiles = quick && !plain && integer(packet["tiles"]) == 1;
         busy = "busy".equals(mode);
         recording = "video".equals(mode);
         if (recording) {
@@ -242,15 +264,42 @@ class StillcueView extends PhoneView {
         nextPoll = System.getTimer();
     }
 
-    private function displayScan(encoded as String) as Boolean {
-        var bitmap = viewfinderImage(encoded);
-        if (bitmap == null) { restoreColor(); return false; }
+    private function displayScan(value as Object?, index as Number) as Boolean {
+        var data = scanData(value,binary);
+        if (data == null) { return false; }
+        if (data[0] == 1) {
+            var base = photoFrame;
+            if (!tiles || index <= 0 || base == null || reference < 0 || index <= reference) { return false; }
+            if (data[1] != reference) {
+                // A full frame was dropped. Request a fresh one, without
+                // applying a patch to the wrong photo or replaying a control.
+                liveID = 0;
+                nextPoll = System.getTimer();
+                return false;
+            }
+            var composed = composeTiles(data,reference,base,patchFrame);
+            if (composed == null) {
+                patchFrame = null;
+                plain = true;
+                tiles = false;
+                liveID = 0;
+                nextPoll = System.getTimer();
+                return false;
+            }
+            patchFrame = composed;
+        } else {
+            var bitmap = decodeScan(data);
+            if (bitmap == null) { restoreColor(); return false; }
+            reference = index;
+            patchFrame = null;
+            photoFrame = bitmap;
+        }
         painter.stop();
         incoming = null;
         buffer = null;
         frame = null;
-        photoFrame = bitmap;
         pictureAt = System.getTimer();
+        if (meter != null) { meter.decoded(); }
         missed = 0;
         WatchUi.requestUpdate();
         return true;
@@ -261,8 +310,12 @@ class StillcueView extends PhoneView {
         var jpeg = packet["jpg"];
         var rgb = packet["rgb"];
         var pic = packet["pic"];
-        if (quick && jpeg instanceof String) {
-            if (!displayScan(jpeg)) { return; }
+        if (quick && (jpeg instanceof String || jpeg instanceof ByteArray)) {
+            if (!displayScan(jpeg,0)) { binary = false; probe = false; return; }
+            if (probe) {
+                binary = carriesBytes(packet["probe"]);
+                probe = false;
+            } else if (binary && !(jpeg instanceof ByteArray)) { binary = false; }
             streamLimit = 6;
         } else {
             var bytes = rgb instanceof String ? decodeColor(rgb) :
@@ -299,7 +352,7 @@ class StillcueView extends PhoneView {
         if (now-askedAt > 5250) { return; }
         if (quick) {
             if (!scanPacket(packet,liveID,session,liveIndex,Time.now().value())) { return; }
-            if (!displayScan(packet["jpg"] as String)) { return; }
+            if (!displayScan(packet["jpg"],integer(packet["i"]) as Number)) { return; }
         } else {
             if (!livePacket(packet,liveID,session,liveIndex,Time.now().value())) { return; }
             var data = decodeColor(packet["rgb"] as String);
@@ -319,8 +372,14 @@ class StillcueView extends PhoneView {
         lastRequest = "frame";
         askedAt = now;
         liveID = 0;
-        if (quick) { ask("frame",{"x"=>192,"i"=>2}); }
-        else { ask("frame",{"x"=>resolution,"i"=>1}); }
+        var format = 1;
+        if (quick) { format = !tiles ? 2 : binary ? 5 : probe ? 4 : 3; }
+        var args = {"x"=>quick ? 192 : resolution,"i"=>format} as Fields;
+        if (meter != null) {
+            var report = meter.report(now);
+            if (report != null) { args["q"] = report; }
+        }
+        ask("frame",args);
     }
 
     private function hasPicture() as Boolean { return frame != null || photoFrame != null; }
@@ -353,15 +412,25 @@ class StillcueView extends PhoneView {
         }
         if (hasPicture() && now-pictureAt >= 5000) {
             photoFrame = null;
+            patchFrame = null;
+            reference = -1;
             frame = null;
             uncluttered = false;
             dirty = true;
         }
         // A missed image can be retried with a smaller format. A camera
         // action must never be retried, even when its reply does not arrive.
-        if (quick && waiting != 0 && lastRequest.equals("frame") && now-askedAt >= 2250 && retirePreview()) {
-            missed++;
-            if (missed >= 2) { restoreColor(); }
+        if (quick && waiting != 0 && lastRequest.equals("frame") &&
+            now-askedAt >= (probe || binary ? 1450 : 2250) && retirePreview()) {
+            if (probe || binary) {
+                // Some older bridges cannot carry a byte array inside a
+                // dictionary. Retry only the preview in the text format.
+                probe = false;
+                binary = false;
+            } else {
+                missed++;
+                if (missed >= 2) { restoreColor(); }
+            }
             nextPoll = now;
         }
         if (zoomDue != 0 && now-zoomDue >= 0 && !busy && !dragging &&
@@ -579,8 +648,11 @@ class StillcueView extends PhoneView {
         if (!active) { prompt(dc); return; }
         var image = frame;
         var viewfinder = photoFrame;
-        if (viewfinder != null) {
-            dc.drawScaledBitmap(0,0,dc.getWidth(),dc.getHeight(),viewfinder);
+        var updated = patchFrame;
+        if (updated != null) {
+            drawFinder(dc,updated,updated.getWidth());
+        } else if (viewfinder != null) {
+            drawFinder(dc,viewfinder,viewfinder.getWidth());
         } else if (image != null) {
             // Fill the round screen, preserving the portrait image's aspect.
             // The shutter and shortcuts are overlaid, never separate columns.
@@ -592,6 +664,7 @@ class StillcueView extends PhoneView {
             lens(dc,195,146,ACCENT,BLACK);
             label(dc,195,194,small,wantsFrames ? "Waiting" : "Ready",SUBTLE);
         }
+        if (hasPicture() && meter != null) { meter.painted(); }
         if (wheel) { drawWheel(dc); return; }
         var text = front ? "Front" : "Rear";
         if (notice.length() > 0) { text = notice; }

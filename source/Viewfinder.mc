@@ -1,6 +1,7 @@
 import Toybox.Application;
 import Toybox.Application.DynamicResource;
 import Toybox.Lang;
+import Toybox.Graphics;
 import Toybox.StringUtil;
 import Toybox.WatchUi;
 
@@ -58,23 +59,110 @@ function restoreScan(data as ByteArray) as ByteArray? {
     return b;
 }
 
-function viewfinderImage(encoded as String) as WatchUi.BitmapResource? {
-    if (!(Application has :DynamicResource)) { return null; }
+function scanBytes(encoded as String) as ByteArray? {
     if (encoded.length() < 24 || encoded.length() > 1856 || encoded.length()%4 != 0) { return null; }
     try {
         var data = StringUtil.convertEncodedString(encoded,{
             :fromRepresentation=>StringUtil.REPRESENTATION_STRING_BASE64,
             :toRepresentation=>StringUtil.REPRESENTATION_BYTE_ARRAY
         });
-        if (!(data instanceof ByteArray)) { return null; }
+        if (data instanceof ByteArray && data.size() >= 16 && data.size() <= 1392) { return data; }
+    } catch (e) {}
+    return null;
+}
+
+function decodeScan(data as ByteArray) as WatchUi.BitmapResource? {
+    if (!(Application has :DynamicResource)) { return null; }
+    try {
         var bytes = restoreScan(data);
         if (bytes == null) { return null; }
-        // Let Garmin detect the format from our canonical SOI marker.
         var value = DynamicResource.build({:type=>DynamicResource.TYPE_IMAGE,:data=>bytes});
         if (value instanceof WatchUi.BitmapResource &&
             value.getWidth() == data[0] && value.getHeight() == data[0]) { return value; }
     } catch (e) { /* A damaged frame must never take down the shutter. */ }
     return null;
+}
+
+// Wait for a known, lossless sample before requesting binary images.
+function carriesBytes(value as Object?) as Boolean {
+    return value instanceof ByteArray && value.size() == 5 &&
+        value[0] == 0 && value[1] == 19 && value[2] == 127 && value[3] == 128 && value[4] == 255;
+}
+
+function scanData(value as Object?, binary as Boolean) as ByteArray? {
+    if (binary && value instanceof ByteArray && value.size() >= 16 && value.size() <= 1392) {
+        return value;
+    }
+    if (value instanceof String) { return scanBytes(value); }
+    return null;
+}
+
+function viewfinderImage(encoded as String) as WatchUi.BitmapResource? {
+    var data = scanBytes(encoded);
+    return data == null ? null : decodeScan(data);
+}
+
+// A compact update points at the latest complete frame in this burst.
+// Updates never build upon other updates, so a lost patch cannot leave
+// stale pixels in the viewfinder.
+function validTiles(data as ByteArray, key as Number, width as Number) as Boolean {
+    if (data.size() < 71 || data.size() > 1392 || data[0] != 1 || data[1] != key || key < 0 ||
+        key >= 6 || data[2] != width || width < 96 || width > 192 || width%16 != 0) { return false; }
+    var n = data[3];
+    var span = width/16;
+    var side = n <= 16 ? 64 : n <= 25 ? 80 : 96;
+    if (n < 1 || n > 36 || n > span*span/2 || data.size() < 6+n+side*side/64 ||
+        data[n+4] != side || data[n+5] < 13 || data[n+5] > 78) { return false; }
+    var last = -1;
+    for (var i = 0; i < n; i++) {
+        var tile = data[4+i];
+        if (tile <= last || tile >= span*span) { return false; }
+        last = tile;
+    }
+    return true;
+}
+
+function composeTiles(data as ByteArray, key as Number, base as WatchUi.BitmapResource,
+                      saved as Graphics.BufferedBitmap?) as Graphics.BufferedBitmap? {
+    var size = base.getWidth();
+    if (size != base.getHeight() || !validTiles(data,key,size)) { return null; }
+    try {
+        var count = data[3];
+        var patches = decodeScan(data.slice(count+4,null));
+        if (patches == null) { return null; }
+        var layer = saved;
+        if (layer == null || layer.getWidth() != size || layer.getHeight() != size) {
+            layer = Graphics.createBufferedBitmap({:width=>size,:height=>size}).get() as Graphics.BufferedBitmap;
+        }
+        var dc = layer.getDc();
+        dc.drawBitmap(0,0,base);
+        var span = size/16;
+        var columns = patches.getWidth()/16;
+        for (var i = 0; i < count; i++) {
+            var tile = data[4+i];
+            var x = (tile%span)*16;
+            var y = (tile/span)*16;
+            // Place the atlas origin relative to the destination clip.
+            // drawBitmap2 with a source rectangle also shifts its output
+            // by the source offset on the Venu 4 simulator.
+            dc.setClip(x,y,16,16);
+            dc.drawBitmap(x-(i%columns)*16,y-(i/columns)*16,patches);
+            dc.clearClip();
+        }
+        return layer;
+    } catch (ex) { return null; }
+}
+
+// Interpolate on the watch's graphics surface instead of enlarging each
+// sensor sample to a square of solid pixels.
+function drawFinder(dc as Dc, image as Graphics.BitmapType, width as Number) as Void {
+    try {
+        var transform = new Graphics.AffineTransform();
+        transform.scale(dc.getWidth().toFloat()/width,dc.getHeight().toFloat()/width);
+        dc.drawBitmap2(0,0,image,{:filterMode=>Graphics.FILTER_MODE_BILINEAR,:transform=>transform});
+    } catch (e) {
+        dc.drawScaledBitmap(0,0,dc.getWidth(),dc.getHeight(),image);
+    }
 }
 
 function scanPacket(packet as Reply, id as Number, sid as Number, last as Number, now as Number) as Boolean {
@@ -83,5 +171,29 @@ function scanPacket(packet as Reply, id as Number, sid as Number, last as Number
     if (stamp == null || stamp < now-6 || stamp > now+4) { return false; }
     var ix = integer(packet["i"]);
     if (ix == null || ix <= last || ix > 6 || sid <= 0) { return false; }
-    return integer(packet["sid"]) == sid && packet["jpg"] instanceof String;
+    return integer(packet["sid"]) == sid &&
+        (packet["jpg"] instanceof String || packet["jpg"] instanceof ByteArray);
+}
+
+// Only a development phone handshake asks for these counters. Report them
+// on an existing poll, without sending more requests or storing any images.
+class PreviewMeter {
+    private var pending as Boolean = false;
+    private var start as Number;
+    private var shown as Number = 0;
+
+    function initialize(now as Number) { start = now; }
+    function decoded() as Void { pending = true; }
+    function painted() as Void {
+        if (pending) { shown++; pending = false; }
+    }
+    function report(now as Number) as Number? {
+        var elapsed = now-start;
+        if (elapsed >= 0 && elapsed < 3000) { return null; }
+        var value = elapsed >= 3000 && elapsed <= 20000 && shown > 0 && shown <= 1200 ?
+            shown*100000+elapsed : null;
+        start = now;
+        shown = 0;
+        return value;
+    }
 }

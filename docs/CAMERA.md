@@ -19,7 +19,9 @@ Stillcue controls Fieldpin’s camera. It can’t operate Apple’s Camera app. 
 
 ## What travels
 
-Fieldpin sends small color frames through Garmin’s mobile SDK while the chosen watch requests them. Each frame stands alone. Image detail varies with motion and connection speed. An older build or an unsupported decoder can show a lower resolution image. Bluetooth latency and an occasional dropped frame are expected.
+Fieldpin sends a small color image through Garmin’s mobile SDK, then updates the parts that move. Panning the camera favors speed. Hold the phone steady for more detail. The watch can skip an update and still draw the next one from the last complete image. Older versions fall back to full images.
+
+Live view is for framing. Expect a delay over Bluetooth, especially during fast movement. The watch preview has no effect on the resolution of your saved photo.
 
 Full photos and videos save on the iPhone. System photo sync follows your Photos settings. Stillcue keeps the viewfinder in memory and does not save pictures on the watch. There is no publisher relay or analytics.
 
