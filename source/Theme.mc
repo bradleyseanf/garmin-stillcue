@@ -1,0 +1,1 @@
+const ACCENT = 0xFF795C;
