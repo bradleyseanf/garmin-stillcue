@@ -61,6 +61,7 @@ class StillcueView extends PhoneView {
     private var ticking as Boolean = false;
     private var deadline as Number = 0;
     private var timerSession as Number = 0;
+    private var timerAction as String = "";
     private var remaining as Number = 0;
     private var notice as String = "";
     private var noticeAt as Number = 0;
@@ -227,7 +228,6 @@ class StillcueView extends PhoneView {
             factor == null || factor < 1 || factor > 3) { failed(); return; }
         var now = System.getTimer();
         active = true;
-        if (ticking && timerSession != session) { ticking = false; message("Cancelled"); }
         if (lastRequest.equals("sync")) {
             meter = integer(packet["bench"]) == 1 ? new PreviewMeter(now) : null;
             probe = integer(packet["wire"]) == 1;
@@ -250,6 +250,9 @@ class StillcueView extends PhoneView {
             video = true;
         }
         if (!supportsVideo) { video = false; }
+        // A phone capture can start and finish between arming and expiry.
+        // Cancel on the first conflicting reply, even if ready returns later.
+        if (ticking && !timerValid()) { ticking = false; message("Cancelled"); }
         var result = packet["result"];
         if ("saved".equals(result)) {
             if (!acknowledged) { pulse(); message("Saved"); }
@@ -471,6 +474,11 @@ class StillcueView extends PhoneView {
         } else { nextPoll = now+1050; }
     }
 
+    private function timerValid() as Boolean {
+        return session > 0 && session == timerSession && !busy && !recording &&
+            (timerAction.equals("photo") || (timerAction.equals("start") && supportsVideo));
+    }
+
     private function canPoll(now as Number) as Boolean {
         // Keep the viewfinder alive while people get in position, then
         // leave the radio free just before the shutter fires.
@@ -517,8 +525,8 @@ class StillcueView extends PhoneView {
             if (remaining != left) { remaining = left; dirty = true; }
             if (left == 0) {
                 ticking = false;
-                if (session == timerSession && session > 0 && now-deadline < 1200 && !busy && !recording) {
-                    sendAction(video ? "start" : "photo");
+                if (timerValid() && now-deadline < 1200) {
+                    sendAction(timerAction);
                 } else { message("Cancelled"); }
             }
         }
@@ -642,6 +650,7 @@ class StillcueView extends PhoneView {
             remaining = DELAYS[delay];
             deadline = System.getTimer() + remaining*1000;
             timerSession = session;
+            timerAction = video ? "start" : "photo";
             ticking = true;
             WatchUi.requestUpdate();
         }

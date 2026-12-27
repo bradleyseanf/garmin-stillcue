@@ -13,13 +13,13 @@ Pair your Venu 4 in [Garmin Connect](https://apps.apple.com/app/id583446403), th
 | Video camera | Switch between video and photo |
 | Center of the image | Hide or show the side controls |
 
-Tap outside the zoom scale or press Back to close it. Available zoom depends on the lens and iPhone. Set video sound and **Live view** in Fieldpin’s camera options. Microphone access is optional.
+Starting a capture on the phone during the countdown can cancel the watch timer. Tap outside the zoom scale or press Back to close it. Available zoom depends on the lens and iPhone. Set video sound and **Live view** in Fieldpin’s camera options. Microphone access is optional.
 
 Stillcue controls Fieldpin’s camera. It can’t operate Apple’s Camera app. The iPhone screen shows the wider composition. A center crop fits into the round watch face. The illustration in the readme is a simulator test pattern.
 
 ## What travels
 
-With Fieldpin 1.2, the watch receives an initial color image over Garmin’s Bluetooth link. As you hold still it fills in fine detail, starting near the center. When the phone moves, it can keep detail from the previous image and replace only the parts that change. A missed update can trigger a fresh image. Older versions still work with lower detail.
+With Fieldpin 1.2, the watch receives an initial color image over Garmin’s Bluetooth link. As you hold still it fills in fine detail, starting near the center. When the phone moves, it can keep detail from the previous image and replace only the parts that change. A missed update can trigger a fresh image. Stillcue 1.2 through 1.4 can show a lower detail preview. Update earlier releases to see live view.
 
 Live view is for framing. Expect a delay over Bluetooth, especially during fast movement. The watch preview has no effect on the resolution of your saved photo.
 

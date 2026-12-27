@@ -9,6 +9,7 @@ class ControlCamera extends StillcueView {
     var operation as String = "";
     var setting as Number?;
     var photos as Number = 0;
+    var starts as Number = 0;
     var polls as Number = 0;
 
     function initialize() {
@@ -22,14 +23,17 @@ class ControlCamera extends StillcueView {
         operation = op;
         setting = integer(args["x"]);
         if (op.equals("photo")) { photos++; }
+        if (op.equals("start")) { starts++; }
         if (op.equals("frame")) { polls++; }
     }
 
-    function reply() as Void {
+    function cameraReply(mode as String, movie as Number) as Void {
         waiting = 0;
-        received({"op"=>"camera","mode"=>"ready","z"=>1,"front"=>0,"preview"=>1,
-                  "codec"=>2,"lo"=>5,"hi"=>60,"level"=>10,"movie"=>1});
+        received({"op"=>"camera","mode"=>mode,"z"=>1,"front"=>0,"preview"=>1,
+                  "codec"=>2,"lo"=>5,"hi"=>60,"level"=>10,"movie"=>movie});
     }
+
+    function reply() as Void { cameraReply("ready",1); }
 
     function tenSeconds() as Void {
         tap(45,205);
@@ -71,6 +75,68 @@ function countdownKeepsPreview(logger as Logger) as Boolean {
     view.tickAt(start+10050);
     view.tickAt(start+10250);
     Test.assertEqual(1,view.photos);
+    Test.assertEqual(0,view.starts);
+    return true;
+}
+
+(:test)
+function countdownStartsVideoOnce(logger as Logger) as Boolean {
+    var view = new ControlCamera();
+    view.tap(320,223);
+    view.tenSeconds();
+    var start = System.getTimer();
+    view.tickAt(start+4200);
+    view.reply();
+    view.tickAt(start+10050);
+    view.tickAt(start+10250);
+    Test.assertEqual(1,view.starts);
+    Test.assertEqual(0,view.photos);
+    return true;
+}
+
+(:test)
+function countdownCancelsOnPhoneRecording(logger as Logger) as Boolean {
+    var view = new ControlCamera();
+    view.tenSeconds();
+    var start = System.getTimer();
+    view.tickAt(start+4200);
+    view.cameraReply("video",1);
+    view.tickAt(start+7200);
+    view.reply();
+    view.tickAt(start+10050);
+    Test.assertEqual(0,view.photos);
+    Test.assertEqual(0,view.starts);
+    return true;
+}
+
+(:test)
+function countdownCancelsOnBusyCamera(logger as Logger) as Boolean {
+    var view = new ControlCamera();
+    view.tenSeconds();
+    var start = System.getTimer();
+    view.tickAt(start+4200);
+    view.cameraReply("busy",1);
+    view.tickAt(start+7200);
+    view.reply();
+    view.tickAt(start+10050);
+    Test.assertEqual(0,view.photos);
+    Test.assertEqual(0,view.starts);
+    return true;
+}
+
+(:test)
+function countdownCancelsOnLostVideoSupport(logger as Logger) as Boolean {
+    var view = new ControlCamera();
+    view.tap(320,223);
+    view.tenSeconds();
+    var start = System.getTimer();
+    view.tickAt(start+4200);
+    view.cameraReply("ready",0);
+    view.tickAt(start+7200);
+    view.reply();
+    view.tickAt(start+10050);
+    Test.assertEqual(0,view.photos);
+    Test.assertEqual(0,view.starts);
     return true;
 }
 
@@ -84,5 +150,6 @@ function countdownCancelsOnSessionChange(logger as Logger) as Boolean {
     view.reply();
     view.tickAt(start+10050);
     Test.assertEqual(0,view.photos);
+    Test.assertEqual(0,view.starts);
     return true;
 }
