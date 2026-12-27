@@ -117,6 +117,9 @@ class PhoneView extends Dial {
         if (!currentReply(packet,waiting,Time.now().value())) { return; }
         var sid = integer(packet["sid"]);
         if (sid == null || sid < 0) { return; }
+        // A frame from a reopened camera cannot transfer a queued shutter
+        // or zoom change to a different session.
+        if (session > 0 && sid != session) { transportError(waiting); return; }
         waiting = 0;
         session = sid;
         received(packet);

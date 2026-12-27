@@ -29,10 +29,10 @@ function appendCodes(header as ByteArray, id as Number, table as ByteArray) as V
 // dimensions, color sampling and code tables are controlled by this app.
 function restoreScan(data as ByteArray) as ByteArray? {
     var n = data.size();
-    if (n < 16 || n > 2304) { return null; }
+    if (n < 16 || n > 2720) { return null; }
     var side = data[0];
     var quality = data[1];
-    if (side < 64 || side > 192 || side%16 != 0 || quality < 13 || quality > 78) { return null; }
+    if (side < 64 || side > 224 || side%16 != 0 || quality < 13 || quality > 78) { return null; }
     // A baseline scan with 4:2:0 sampling needs at least 32 bits per MCU.
     if (n < 2+side*side/64) { return null; }
     for (var i = 2; i < n; i++) {

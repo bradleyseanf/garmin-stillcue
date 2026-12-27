@@ -9,6 +9,8 @@ class StillcueView extends PhoneView {
     private var clock as Timer.Timer;
     private var big as Graphics.FontType;
     private var frame as Frame?;
+    private var detail as Boolean = false;
+    private var surface as FinderSurface?;
     private var photoFrame as WatchUi.BitmapResource?;
     private var patchFrame as Graphics.BufferedBitmap?;
     private var earlier as WatchUi.BitmapResource?;
@@ -58,6 +60,7 @@ class StillcueView extends PhoneView {
     private var delay as Number = 0;
     private var ticking as Boolean = false;
     private var deadline as Number = 0;
+    private var timerSession as Number = 0;
     private var remaining as Number = 0;
     private var notice as String = "";
     private var noticeAt as Number = 0;
@@ -96,6 +99,7 @@ class StillcueView extends PhoneView {
     private function clearPreview() as Void {
         painter.stop();
         earlier = null;
+        surface = null;
         scan = 0;
         incoming = null;
         resolution = 32;
@@ -133,6 +137,7 @@ class StillcueView extends PhoneView {
     private function reset() as Void {
         clearPreview();
         active = false;
+        detail = false;
         legacy = false;
         meter = null;
         probe = false;
@@ -178,7 +183,7 @@ class StillcueView extends PhoneView {
         reset();
         cancelled = false;
         lastRequest = "sync";
-        ask("sync",{"i"=>nativeImages() ? 2 : 1});
+        ask("sync",{"i"=>nativeImages() ? 7 : 1,"x"=>System.getDeviceSettings().screenWidth});
         WatchUi.requestUpdate();
     }
 
@@ -209,7 +214,9 @@ class StillcueView extends PhoneView {
         lower = lo;
         upper = hi;
         zoom = ratio;
-        if (!dragging && zoomDue == 0) { selected = zoom; }
+        // A late frame can carry the old setting while the dial change
+        // waits behind the radio. Only unsolicited values may move the dial.
+        if (!dragging && zoomDue == 0 && !queued.equals("magnify")) { selected = zoom; }
     }
 
     function received(packet as Reply) as Void {
@@ -220,10 +227,13 @@ class StillcueView extends PhoneView {
             factor == null || factor < 1 || factor > 3) { failed(); return; }
         var now = System.getTimer();
         active = true;
+        if (ticking && timerSession != session) { ticking = false; message("Cancelled"); }
         if (lastRequest.equals("sync")) {
             meter = integer(packet["bench"]) == 1 ? new PreviewMeter(now) : null;
             probe = integer(packet["wire"]) == 1;
             smooth = integer(packet["motion"]) == 1;
+            detail = nativeImages() && integer(packet["detail"]) == 1 && carriesBytes(packet["probe"]);
+            if (detail) { binary = true; probe = false; }
         }
         front = integer(packet["front"]) == 1;
         readZoom(packet,factor);
@@ -262,6 +272,8 @@ class StillcueView extends PhoneView {
     }
 
     private function restoreColor() as Void {
+        detail = false;
+        surface = null;
         liveID = 0;
         quick = false;
         legacy = true;
@@ -269,7 +281,65 @@ class StillcueView extends PhoneView {
         nextPoll = System.getTimer();
     }
 
+    private function retireMotion() as Void {
+        var layer = surface;
+        if (layer != null && layer.moving()) {
+            painter.stop();
+            layer.finish();
+        }
+    }
+
+    function advanceMotion() as Void {
+        var layer = surface;
+        if (layer == null || !layer.moving() || !active || !wantsFrames) { painter.stop(); return; }
+        layer.advance();
+        if (!layer.moving()) { painter.stop(); }
+        // One refresh may carry several measured positions. Only the
+        // incoming camera update counts toward the delivery rate.
+        WatchUi.requestUpdate();
+    }
+
+    private function retryDetail() as Void {
+        retireMotion();
+        // Retire the lost reference. A new grant cannot accidentally reuse it.
+        var layer = surface;
+        if (layer != null) { layer.serial = 0; }
+        missed++;
+        if (missed >= 3) {
+            detail = false;
+            surface = null;
+            missed = 0;
+        }
+        liveID = 0;
+        nextPoll = System.getTimer();
+    }
+
+    private function displayDetail(value as Object?) as Boolean {
+        var layer = surface;
+        if (layer == null) { layer = new FinderSurface(System.getDeviceSettings().screenWidth); }
+        retireMotion();
+        if (!(value instanceof ByteArray) || !layer.receive(value)) {
+            retryDetail();
+            return false;
+        }
+        surface = layer;
+        pictureAt = System.getTimer();
+        missed = 0;
+        if (!layer.changed) { return true; }
+        if (layer.moving()) {
+            if (busy || dragging || wheel || !queued.equals("")) { layer.finish(); }
+            else {
+                try { painter.start(method(:advanceMotion),50,true); }
+                catch (e) { layer.finish(); }
+            }
+        }
+        if (meter != null) { meter.decoded(); }
+        WatchUi.requestUpdate();
+        return true;
+    }
+
     private function displayScan(value as Object?, index as Number) as Boolean {
+        if (detail) { return displayDetail(value); }
         var data = smooth && binary && extendedImage(value) ? (value as ByteArray) : scanData(value,binary);
         if (data == null) { return false; }
         if (data[0] == 1) {
@@ -317,7 +387,9 @@ class StillcueView extends PhoneView {
         var rgb = packet["rgb"];
         var pic = packet["pic"];
         if (quick && (jpeg instanceof String || jpeg instanceof ByteArray)) {
-            if (!displayScan(jpeg,0)) { binary = false; probe = false; return; }
+            if (detail) {
+                if (!displayDetail(jpeg)) { return; }
+            } else if (!displayScan(jpeg,0)) { binary = false; probe = false; return; }
             if (probe) {
                 binary = carriesBytes(packet["probe"]);
                 probe = false;
@@ -383,7 +455,7 @@ class StillcueView extends PhoneView {
         if (quick) {
             if (!scanPacket(packet,liveID,session,liveIndex,Time.now().value())) { return; }
             if (!displayScan(packet["jpg"],integer(packet["i"]) as Number)) { return; }
-            showPair(packet);
+            if (!detail) { showPair(packet); }
         } else {
             if (!livePacket(packet,liveID,session,liveIndex,Time.now().value())) { return; }
             var data = decodeColor(packet["rgb"] as String);
@@ -395,8 +467,14 @@ class StillcueView extends PhoneView {
         if (liveIndex >= streamLimit || integer(packet["end"]) == 1) {
             liveID = 0;
             nextPoll = now;
-            if (!dragging && !ticking && zoomDue == 0 && queued.equals("")) { poll(now); }
+            if (!dragging && canPoll(now) && zoomDue == 0 && queued.equals("")) { poll(now); }
         } else { nextPoll = now+1050; }
+    }
+
+    private function canPoll(now as Number) as Boolean {
+        // Keep the viewfinder alive while people get in position, then
+        // leave the radio free just before the shutter fires.
+        return !ticking || (timerSession == session && deadline-now > 2000 && wantsFrames);
     }
 
     private function poll(now as Number) as Void {
@@ -408,6 +486,12 @@ class StillcueView extends PhoneView {
             format = !tiles ? 2 : binary ? (smooth ? 6 : 5) : probe ? 4 : 3;
         }
         var args = {"x"=>quick ? 192 : resolution,"i"=>format} as Fields;
+        if (quick && detail) {
+            args["i"] = 7;
+            args["x"] = System.getDeviceSettings().screenWidth;
+            var layer = surface;
+            if (layer != null && layer.serial != 0) { args["r"] = layer.serial; }
+        }
         if (meter != null) {
             var report = meter.report(now);
             if (report != null) { args["q"] = report; }
@@ -415,19 +499,25 @@ class StillcueView extends PhoneView {
         ask("frame",args);
     }
 
-    private function hasPicture() as Boolean { return frame != null || photoFrame != null; }
+    private function hasPicture() as Boolean {
+        var layer = surface;
+        return (layer != null && layer.picture != null) || frame != null || photoFrame != null;
+    }
 
     function tick() as Void {
         expire(12);
+        tickAt(System.getTimer());
+    }
+
+    function tickAt(now as Number) as Void {
         if (!active) { return; }
-        var now = System.getTimer();
         var dirty = false;
         if (ticking) {
             var left = countdown(deadline,now);
             if (remaining != left) { remaining = left; dirty = true; }
             if (left == 0) {
                 ticking = false;
-                if (now-deadline < 1200 && !busy && !recording) {
+                if (session == timerSession && session > 0 && now-deadline < 1200 && !busy && !recording) {
                     sendAction(video ? "start" : "photo");
                 } else { message("Cancelled"); }
             }
@@ -444,6 +534,8 @@ class StillcueView extends PhoneView {
             sendAction(action);
         }
         if (hasPicture() && now-pictureAt >= 5000) {
+            retireMotion();
+            surface = null;
             earlier = null;
             photoFrame = null;
             patchFrame = null;
@@ -456,7 +548,9 @@ class StillcueView extends PhoneView {
         // action must never be retried, even when its reply does not arrive.
         if (quick && waiting != 0 && lastRequest.equals("frame") &&
             now-askedAt >= (probe || binary ? 1450 : 2250) && retirePreview()) {
-            if (binary && smooth) {
+            if (detail) {
+                retryDetail();
+            } else if (binary && smooth) {
                 smooth = false;
             } else if (probe || binary) {
                 // Some older bridges cannot carry a byte array inside a
@@ -474,7 +568,7 @@ class StillcueView extends PhoneView {
             zoomDue = 0;
             if (selected != zoom) { sendAction("magnify"); }
         }
-        if (!ticking && !dragging && waiting == 0 && zoomDue == 0 && now-nextPoll >= 0) {
+        if (canPoll(now) && !dragging && waiting == 0 && zoomDue == 0 && now-nextPoll >= 0) {
             poll(now);
         }
         if (dirty) { WatchUi.requestUpdate(); }
@@ -484,9 +578,11 @@ class StillcueView extends PhoneView {
         if (waiting == 0 || (lastRequest.equals("frame") && retirePreview())) {
             liveID = 0;
             lastRequest = op;
+            retireMotion();
+            if (surface != null) { surface.serial = 0; }
             if (earlier != null) { painter.stop(); reveal(); }
             notice = "";
-            if (op.equals("flip") || op.equals("zoom")) { clearPreview(); }
+            if (op.equals("flip") || op.equals("zoom") || op.equals("magnify")) { clearPreview(); }
             if (op.equals("zoom")) { ask(op,{"x"=>zoom/10%3+1}); }
             else if (op.equals("magnify")) { ask(op,{"x"=>selected}); }
             else { ask(op,{}); }
@@ -545,6 +641,7 @@ class StillcueView extends PhoneView {
         else {
             remaining = DELAYS[delay];
             deadline = System.getTimer() + remaining*1000;
+            timerSession = session;
             ticking = true;
             WatchUi.requestUpdate();
         }
@@ -687,7 +784,10 @@ class StillcueView extends PhoneView {
         var viewfinder = photoFrame;
         var updated = patchFrame;
         var lead = earlier;
-        if (lead != null) {
+        var layer = surface;
+        if (layer != null && layer.picture != null) {
+            layer.paint(dc);
+        } else if (lead != null) {
             drawFinder(dc,lead,lead.getWidth());
         } else if (updated != null) {
             drawFinder(dc,updated,updated.getWidth());

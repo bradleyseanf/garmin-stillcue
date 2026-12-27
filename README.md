@@ -12,6 +12,6 @@ Rename your download to `STILLCUE.PRG`. Copy it to `GARMIN/APPS` over USB and di
 
 Choose your watch in [Fieldpin for iPhone](https://github.com/bradleyseanf/fieldpin-ios). Open **Camera** in Fieldpin, leave it on screen, then open Stillcue on the watch. Press the white shutter or the upper button.
 
-Tap the image to hide the controls. The color viewfinder updates over Bluetooth and can lag. Your full photo or video saves to Photos.
+Tap the image to hide the controls. Hold the phone steady for a sharper view. Movement can still look soft or delayed over Bluetooth. Photos and videos save at the iPhone’s capture quality.
 
 [Camera controls and privacy](docs/CAMERA.md) &nbsp; [Build from source](docs/DEVELOPMENT.md) &nbsp; [MIT](LICENSE)

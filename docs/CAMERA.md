@@ -19,7 +19,7 @@ Stillcue controls Fieldpin’s camera. It can’t operate Apple’s Camera app. 
 
 ## What travels
 
-Fieldpin sends color images through Garmin’s mobile SDK. During a pan, two moments can travel together. When you hold still, Fieldpin can use the extra space for detail. The watch can skip an update and still draw the next one from the last complete image. Older versions fall back to full images.
+With Fieldpin 1.2, the watch receives an initial color image over Garmin’s Bluetooth link. As you hold still it fills in fine detail, starting near the center. When the phone moves, it can keep detail from the previous image and replace only the parts that change. A missed update can trigger a fresh image. Older versions still work with lower detail.
 
 Live view is for framing. Expect a delay over Bluetooth, especially during fast movement. The watch preview has no effect on the resolution of your saved photo.
 
@@ -27,4 +27,4 @@ Full photos and videos save on the iPhone. System photo sync follows your Photos
 
 ## Connection checks
 
-If the watch says **Check phone**, inspect the iPhone before repeating the shot. The shutter does not automatically retry. Use the iPhone to stop a video if the watch disconnects. If the view stalls, check that Live view is on, leave Camera, reopen it and open Stillcue again. Keep the phone unlocked and the camera screen visible.
+If the watch says **Check phone**, inspect the iPhone before repeating the shot. The shutter does not automatically retry. If the watch disconnects during a video started on your wrist, Fieldpin tries to stop the recording. Check the iPhone. A recording started on the iPhone continues. If the view stalls, check that Live view is on, leave Camera, reopen it and open Stillcue again. Keep the phone unlocked and the camera screen visible.

@@ -16,13 +16,19 @@ GitHub Actions compiles both app sizes and the unit tests with minimal compile p
 
 ## Camera checks
 
-The phone grants at most a full frame and six updates per request. Each update contains a full image or a JPEG atlas of changed 16 px blocks from a known full frame. If an update arrives without its reference, the watch requests a new image. A failed preview never repeats a shutter command.
+The watch requests a short burst from the selected iPhone camera. It receives one opening response and up to six more updates. Only the phone with the active camera screen may send them. The watch confirms a five-byte probe before using binary JPEG scans. Both projects supply the same header and quantization tables.
 
-Both devices must support region updates. A five-byte round trip checks whether the phone SDK can carry binary images before the watch asks for them. A failed probe falls back to Base64. JPEG tables live in both projects. Only the compressed scan and a bounded header cross the link.
+Fieldpin 1.2 and Stillcue 1.5 negotiate format 7. Each update fits in 2,720 bytes and addresses the current 390 or 454 pixel display with five pixels of margin per edge. The canvas stays in memory. An invalid reference cancels the chain and asks for a complete image. A failed frame never repeats a camera action.
 
-After both sides agree on binary transfer, version 6 can carry two real exposures in one update. The earlier image is a complete scan. The latest is a full image or an update against the current reference. Only the latest can change that reference. A new packet or a camera action interrupts the 125 ms display timer. Both scans together fit in 2,784 bytes. For still scenes the phone can spend up to 2,304 bytes on one scan. If the link slows down, the phone returns to smaller transfers.
+| Packet | What the watch draws |
+| --- | --- |
+| 3 | A complete view to establish a new reference |
+| 2 | An offset from the previous view and up to 49 fresh 32 pixel squares. Measured positions from up to four intermediate exposures can ease a pan. |
+| 4 | A base offset, up to 30 rectangular copies from the prior bitmap and new 16 pixel regions from a JPEG atlas. The combined limit is 144 rectangles. |
 
-Test on both watch sizes. In addition to the unit tests, move a high-contrast subject from the left to right edge of the frame. Look for a single intact subject, including after dropped updates, lens changes and a pan. A successful transport callback alone cannot verify the display.
+The receiver validates the dimensions, lengths, coordinates and reference before applying a change. The phone selects a new image for scene cuts and complex motion. The previous format retains its paired full exposures for older companions. Intermediate motion positions are not counted as additional image deliveries.
+
+Run the tests on both sizes. Compare saved simulator captures with an independent reconstruction. A mismatched tile can pass transport tests and still put image detail in the wrong place. On hardware, check a steady subject, a slow pan, a sharp turn and a person moving through the frame. Check a lens change, queued zoom, timer, lost connection and recording stop separately.
 
 ## Publish a signed build
 

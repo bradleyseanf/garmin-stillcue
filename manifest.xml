@@ -2,7 +2,7 @@
 <iq:manifest xmlns:iq="http://www.garmin.com/xml/connectiq" version="3">
   <iq:application id="4b49239dcb144af39b8d53c1df0851e1" type="watch-app" name="@Strings.AppName"
                   entry="StillcueApp" launcherIcon="@Drawables.LauncherIcon"
-                  minApiLevel="6.0.0" version="1.4.0">
+                  minApiLevel="6.0.0" version="1.5.0">
     <iq:products>
       <iq:product id="venu441mm"/>
       <iq:product id="venu445mm"/>
