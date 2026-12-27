@@ -103,3 +103,24 @@ function confirmBinaryWire(logger as Logger) as Boolean {
     Test.assert(scanPacket(part,42,91,3,202));
     return true;
 }
+
+(:test)
+function pairedBounds(logger as Logger) as Boolean {
+    var lead = TestCard.make(160);
+    var latest = TestCard.make(192);
+    Test.assert(pairedImage(lead,latest));
+    Test.assert(!pairedImage(null,latest));
+    Test.assert(!pairedImage(lead,"frame"));
+    Test.assert(!pairedImage(lead,new [2385]b));
+    Test.assert(!pairedImage(TestRegion.make(192,2),latest));
+    Test.assert(!extendedImage(lead));
+    var large = new [2304]b;
+    large[0] = 192;
+    Test.assert(extendedImage(large));
+    large[0] = 1;
+    Test.assert(!extendedImage(large));
+    large.add(7);
+    large[0] = 192;
+    Test.assert(!extendedImage(large));
+    return true;
+}

@@ -20,6 +20,8 @@ The phone grants at most a full frame and six updates per request. Each update c
 
 Both devices must support region updates. A five-byte round trip checks whether the phone SDK can carry binary images before the watch asks for them. A failed probe falls back to Base64. JPEG tables live in both projects. Only the compressed scan and a bounded header cross the link.
 
+After both sides agree on binary transfer, version 6 can carry two real exposures in one update. The earlier image is a complete scan. The latest is a full image or an update against the current reference. Only the latest can change that reference. A new packet or a camera action interrupts the 125 ms display timer. Both scans together fit in 2,784 bytes. For still scenes the phone can spend up to 2,304 bytes on one scan. If the link slows down, the phone returns to smaller transfers.
+
 Test on both watch sizes. In addition to the unit tests, move a high-contrast subject from the left to right edge of the frame. Look for a single intact subject, including after dropped updates, lens changes and a pan. A successful transport callback alone cannot verify the display.
 
 ## Publish a signed build

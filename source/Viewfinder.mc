@@ -29,7 +29,7 @@ function appendCodes(header as ByteArray, id as Number, table as ByteArray) as V
 // dimensions, color sampling and code tables are controlled by this app.
 function restoreScan(data as ByteArray) as ByteArray? {
     var n = data.size();
-    if (n < 16 || n > 1392) { return null; }
+    if (n < 16 || n > 2304) { return null; }
     var side = data[0];
     var quality = data[1];
     if (side < 64 || side > 192 || side%16 != 0 || quality < 13 || quality > 78) { return null; }
@@ -95,6 +95,24 @@ function scanData(value as Object?, binary as Boolean) as ByteArray? {
     }
     if (value instanceof String) { return scanBytes(value); }
     return null;
+}
+
+// Only the confirmed binary protocol can exceed the text payload limit.
+// A companion image must be a complete scan, never a second patch.
+function extendedImage(data as Object?) as Boolean {
+    if (!(data instanceof ByteArray)) { return false; }
+    var n = data.size();
+    return n > 1392 && n <= 2304 && data[0] != 1;
+}
+
+function pairedImage(early as Object?, latest as Object?) as Boolean {
+    if (!(early instanceof ByteArray) || !(latest instanceof ByteArray)) { return false; }
+    var n = early.size();
+    var m = latest.size();
+    if (n < 66 || n > 1392 || m < 66 || n+m > 2784) { return false; }
+    var edge = early[0];
+    if (edge < 64 || edge > 192 || edge%16 != 0) { return false; }
+    return early[1] >= 13 && early[1] <= 78;
 }
 
 function viewfinderImage(encoded as String) as WatchUi.BitmapResource? {

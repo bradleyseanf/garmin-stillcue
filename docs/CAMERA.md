@@ -19,7 +19,7 @@ Stillcue controls Fieldpin’s camera. It can’t operate Apple’s Camera app. 
 
 ## What travels
 
-Fieldpin sends a small color image through Garmin’s mobile SDK, then updates the parts that move. Panning the camera favors speed. Hold the phone steady for more detail. The watch can skip an update and still draw the next one from the last complete image. Older versions fall back to full images.
+Fieldpin sends color images through Garmin’s mobile SDK. During a pan, two moments can travel together. When you hold still, Fieldpin can use the extra space for detail. The watch can skip an update and still draw the next one from the last complete image. Older versions fall back to full images.
 
 Live view is for framing. Expect a delay over Bluetooth, especially during fast movement. The watch preview has no effect on the resolution of your saved photo.
 

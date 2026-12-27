@@ -11,6 +11,8 @@ class StillcueView extends PhoneView {
     private var frame as Frame?;
     private var photoFrame as WatchUi.BitmapResource?;
     private var patchFrame as Graphics.BufferedBitmap?;
+    private var earlier as WatchUi.BitmapResource?;
+    private var smooth as Boolean = false;
     private var reference as Number = -1;
     private var tiles as Boolean = false;
     private var meter as PreviewMeter?;
@@ -93,6 +95,7 @@ class StillcueView extends PhoneView {
 
     private function clearPreview() as Void {
         painter.stop();
+        earlier = null;
         scan = 0;
         incoming = null;
         resolution = 32;
@@ -134,6 +137,7 @@ class StillcueView extends PhoneView {
         meter = null;
         probe = false;
         binary = false;
+        smooth = false;
         quick = false;
         tiles = false;
         plain = false;
@@ -219,6 +223,7 @@ class StillcueView extends PhoneView {
         if (lastRequest.equals("sync")) {
             meter = integer(packet["bench"]) == 1 ? new PreviewMeter(now) : null;
             probe = integer(packet["wire"]) == 1;
+            smooth = integer(packet["motion"]) == 1;
         }
         front = integer(packet["front"]) == 1;
         readZoom(packet,factor);
@@ -265,7 +270,7 @@ class StillcueView extends PhoneView {
     }
 
     private function displayScan(value as Object?, index as Number) as Boolean {
-        var data = scanData(value,binary);
+        var data = smooth && binary && extendedImage(value) ? (value as ByteArray) : scanData(value,binary);
         if (data == null) { return false; }
         if (data[0] == 1) {
             var base = photoFrame;
@@ -295,6 +300,7 @@ class StillcueView extends PhoneView {
             photoFrame = bitmap;
         }
         painter.stop();
+        earlier = null;
         incoming = null;
         buffer = null;
         frame = null;
@@ -346,6 +352,30 @@ class StillcueView extends PhoneView {
         painter.start(method(:renderPreview),50,true);
     }
 
+    // A second, newer camera exposure may share the same transfer. Only
+    // the latest frame participates in the reference chain. Show the
+    // earlier one briefly and always let a new packet supersede both.
+    private function showPair(packet as Reply) as Void {
+        if (!smooth || !binary || busy || dragging || wheel || !queued.equals("")) { return; }
+        var prior = packet["prev"];
+        if (!pairedImage(prior,packet["jpg"])) { return; }
+        var lead = decodeScan(prior as ByteArray);
+        if (lead != null) {
+            earlier = lead;
+            try { painter.start(method(:reveal),125,false); }
+            catch (e) { earlier = null; }
+        }
+    }
+
+    function reveal() as Void {
+        if (earlier == null) { return; }
+        earlier = null;
+        if (active && wantsFrames && hasPicture()) {
+            if (meter != null) { meter.decoded(); }
+            WatchUi.requestUpdate();
+        }
+    }
+
     function feedUpdate(packet as Reply) as Void {
         if (!active || !wantsFrames || waiting != 0 || liveID == 0) { return; }
         var now = System.getTimer();
@@ -353,6 +383,7 @@ class StillcueView extends PhoneView {
         if (quick) {
             if (!scanPacket(packet,liveID,session,liveIndex,Time.now().value())) { return; }
             if (!displayScan(packet["jpg"],integer(packet["i"]) as Number)) { return; }
+            showPair(packet);
         } else {
             if (!livePacket(packet,liveID,session,liveIndex,Time.now().value())) { return; }
             var data = decodeColor(packet["rgb"] as String);
@@ -373,7 +404,9 @@ class StillcueView extends PhoneView {
         askedAt = now;
         liveID = 0;
         var format = 1;
-        if (quick) { format = !tiles ? 2 : binary ? 5 : probe ? 4 : 3; }
+        if (quick) {
+            format = !tiles ? 2 : binary ? (smooth ? 6 : 5) : probe ? 4 : 3;
+        }
         var args = {"x"=>quick ? 192 : resolution,"i"=>format} as Fields;
         if (meter != null) {
             var report = meter.report(now);
@@ -411,6 +444,7 @@ class StillcueView extends PhoneView {
             sendAction(action);
         }
         if (hasPicture() && now-pictureAt >= 5000) {
+            earlier = null;
             photoFrame = null;
             patchFrame = null;
             reference = -1;
@@ -422,7 +456,9 @@ class StillcueView extends PhoneView {
         // action must never be retried, even when its reply does not arrive.
         if (quick && waiting != 0 && lastRequest.equals("frame") &&
             now-askedAt >= (probe || binary ? 1450 : 2250) && retirePreview()) {
-            if (probe || binary) {
+            if (binary && smooth) {
+                smooth = false;
+            } else if (probe || binary) {
                 // Some older bridges cannot carry a byte array inside a
                 // dictionary. Retry only the preview in the text format.
                 probe = false;
@@ -448,6 +484,7 @@ class StillcueView extends PhoneView {
         if (waiting == 0 || (lastRequest.equals("frame") && retirePreview())) {
             liveID = 0;
             lastRequest = op;
+            if (earlier != null) { painter.stop(); reveal(); }
             notice = "";
             if (op.equals("flip") || op.equals("zoom")) { clearPreview(); }
             if (op.equals("zoom")) { ask(op,{"x"=>zoom/10%3+1}); }
@@ -649,7 +686,10 @@ class StillcueView extends PhoneView {
         var image = frame;
         var viewfinder = photoFrame;
         var updated = patchFrame;
-        if (updated != null) {
+        var lead = earlier;
+        if (lead != null) {
+            drawFinder(dc,lead,lead.getWidth());
+        } else if (updated != null) {
             drawFinder(dc,updated,updated.getWidth());
         } else if (viewfinder != null) {
             drawFinder(dc,viewfinder,viewfinder.getWidth());
