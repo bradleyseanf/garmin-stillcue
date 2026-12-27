@@ -10,10 +10,10 @@ Rename your download to `STILLCUE.PRG` and copy it to `GARMIN/APPS` over USB. On
 
 ## Take a photo
 
-Choose your watch in [Fieldpin for iPhone](https://github.com/bradleyseanf/fieldpin-ios). Open Camera in Fieldpin, then tap **Connect** in Stillcue. Keep the iPhone camera screen open.
+Choose your watch in [Fieldpin for iPhone](https://github.com/bradleyseanf/fieldpin-ios). Open Camera in Fieldpin and launch Stillcue. Tap **Connect** if needed. Keep the iPhone camera screen open.
 
 Tap the shutter or press the upper button. Use the side controls to flip the lens, zoom, set a timer or switch to video. Tap stop during a countdown to cancel.
 
-Enable the grayscale watch preview or microphone in Fieldpin’s Camera options. Full photos and videos save to the iPhone.
+Tap the preview to hide the side controls. Change watch preview and video sound in Fieldpin. Full photos and videos save to the iPhone.
 
 [Controls and privacy](docs/CAMERA.md) &nbsp; [Build from source](docs/DEVELOPMENT.md) &nbsp; [MIT](LICENSE)

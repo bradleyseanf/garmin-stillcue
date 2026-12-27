@@ -56,7 +56,7 @@ class Frame {
         dc.setColor(TONES[2],TONES[2]);
         dc.clear();
         dc.setColor(TONES[3],TONES[3]);
-        dc.fillCircle(43,19,9);
+        dc.fillCircle(40,26,8);
         dc.setColor(TONES[1],TONES[1]);
         dc.fillPolygon([[0,43],[10,30],[14,33],[26,17],[42,39],[52,29],[60,34],[60,52],[0,52]]);
         dc.setColor(TONES[3],TONES[3]);
