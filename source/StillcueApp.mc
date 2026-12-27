@@ -23,6 +23,14 @@ class ShutterInput extends WatchUi.BehaviorDelegate {
         return true;
     }
 
+    function onDrag(evt as DragEvent) as Boolean {
+        return view.drag(evt.getType(),(evt.getCoordinates()[0]/view.scale).toNumber());
+    }
+
+    function onSwipe(evt as SwipeEvent) as Boolean {
+        return view.swipe(evt.getDirection());
+    }
+
     function onKey(evt as KeyEvent) as Boolean {
         if (evt.getKey() != WatchUi.KEY_ENTER) { return false; }
         view.shutter();

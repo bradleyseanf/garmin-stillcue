@@ -2,20 +2,45 @@ import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.System;
 import Toybox.Timer;
+import Toybox.Time;
 import Toybox.WatchUi;
 
 class StillcueView extends PhoneView {
     private var clock as Timer.Timer;
     private var big as Graphics.FontType;
     private var frame as Frame?;
+    private var photoFrame as WatchUi.BitmapResource?;
+    private var quick as Boolean = false;
+    private var legacy as Boolean = false;
+    private var missed as Number = 0;
+    private var streamLimit as Number = 0;
+    private var incoming as ByteArray?;
+    private var buffer as Frame?;
+    private var scan as Number = 0;
+    private var painter as Timer.Timer;
+    private var liveID as Number = 0;
+    private var liveIndex as Number = 0;
+    private var lastPacket as Number = 0;
+    private var resolution as Number = 32;
+    private var askedAt as Number = 0;
     private var pictureAt as Number = 0;
     private var uncluttered as Boolean = false;
     private var attempted as Boolean = false;
+    private var cancelled as Boolean = false;
     private var active as Boolean = false;
-    private var practice as Boolean = false;
     private var busy as Boolean = false;
     private var front as Boolean = false;
-    private var zoom as Number = 1;
+    private var zoom as Number = 10;
+    private var lower as Number = 10;
+    private var upper as Number = 30;
+    private var continuous as Boolean = false;
+    private var wheel as Boolean = false;
+    private var selected as Number = 10;
+    private var touch as Number = 0;
+    private var anchor as Number = 0;
+    private var dragging as Boolean = false;
+    private var ignoreTapUntil as Number = 0;
+    private var zoomDue as Number = 0;
     private var supportsVideo as Boolean = false;
     private var wantsFrames as Boolean = false;
     private var video as Boolean = false;
@@ -38,12 +63,13 @@ class StillcueView extends PhoneView {
     function initialize() {
         PhoneView.initialize();
         clock = new Timer.Timer();
+        painter = new Timer.Timer();
         big = WatchUi.loadResource(Rez.Fonts.Readout) as Graphics.FontType;
     }
 
     function onShow() as Void {
         listen();
-        clock.start(method(:tick),250,true);
+        clock.start(method(:tick),125,true);
         // A single automatic handshake on launch. A missing phone leaves a
         // stable action and never replays a shutter, zoom or recording tap.
         if (!attempted && System.getDeviceSettings().phoneConnected) {
@@ -58,10 +84,44 @@ class StillcueView extends PhoneView {
         reset();
     }
 
+    private function clearPreview() as Void {
+        painter.stop();
+        scan = 0;
+        incoming = null;
+        resolution = 32;
+        liveID = 0;
+        buffer = null;
+        frame = null;
+        photoFrame = null;
+    }
+
+    function renderPreview() as Void {
+        var image = buffer;
+        var source = incoming;
+        if (!active || !wantsFrames || image == null || source == null) {
+            painter.stop();
+            return;
+        }
+        scan = source.size() == 1200 ? image.drawRows(source,scan) : image.drawColor(source,scan);
+        if (scan < 0) { clearPreview(); return; }
+        if (scan == image.bitmap.getHeight()) {
+            painter.stop();
+            incoming = null;
+            buffer = frame;
+            frame = image;
+            photoFrame = null;
+            pictureAt = System.getTimer();
+            WatchUi.requestUpdate();
+        }
+    }
+
     private function reset() as Void {
+        clearPreview();
         active = false;
+        legacy = false;
+        quick = false;
+        missed = 0;
         uncluttered = false;
-        practice = false;
         ticking = false;
         frame = null;
         queued = "";
@@ -77,26 +137,27 @@ class StillcueView extends PhoneView {
         acknowledged = false;
         delay = 0;
         front = false;
-        zoom = 1;
+        zoom = 10;
+        lower = 10;
+        upper = 30;
+        continuous = false;
+        wheel = false;
+        dragging = false;
+        zoomDue = 0;
+        selected = 10;
         supportsVideo = false;
+    }
+
+    function cameraReady() as Void {
+        if (!active && !cancelled && waiting == 0) { connect(); }
     }
 
     private function connect() as Void {
         if (waiting != 0) { return; }
         reset();
+        cancelled = false;
         lastRequest = "sync";
-        ask("sync",{});
-        WatchUi.requestUpdate();
-    }
-
-    private function practiceMode() as Void {
-        reset();
-        practice = true;
-        active = true;
-        supportsVideo = true;
-        var image = new Frame();
-        image.landscape();
-        frame = image;
+        ask("sync",{"i"=>nativeImages() ? 2 : 1});
         WatchUi.requestUpdate();
     }
 
@@ -114,8 +175,23 @@ class StillcueView extends PhoneView {
         WatchUi.requestUpdate();
     }
 
+    private function readZoom(packet as Reply, factor as Number) as Void {
+        zoom = factor*10;
+        continuous = false;
+        var lo = integer(packet["lo"]);
+        if (lo == null || lo < 1) { return; }
+        var hi = integer(packet["hi"]);
+        if (hi == null || hi > 100 || hi < lo) { return; }
+        var ratio = integer(packet["level"]);
+        if (ratio == null || ratio < lo || ratio > hi) { return; }
+        continuous = true;
+        lower = lo;
+        upper = hi;
+        zoom = ratio;
+        if (!dragging && zoomDue == 0) { selected = zoom; }
+    }
+
     function received(packet as Reply) as Void {
-        if (practice) { return; }
         var mode = packet["mode"];
         var factor = integer(packet["z"]);
         if (!"camera".equals(packet["op"]) || session <= 0 ||
@@ -124,9 +200,10 @@ class StillcueView extends PhoneView {
         var now = System.getTimer();
         active = true;
         front = integer(packet["front"]) == 1;
-        zoom = factor;
+        readZoom(packet,factor);
         supportsVideo = integer(packet["movie"]) == 1;
         wantsFrames = integer(packet["preview"]) == 1;
+        quick = !legacy && nativeImages() && integer(packet["codec"]) == 2;
         busy = "busy".equals(mode);
         recording = "video".equals(mode);
         if (recording) {
@@ -144,19 +221,9 @@ class StillcueView extends PhoneView {
             acknowledged = false;
             if ("error".equals(result) || "check".equals(result)) { message("Check phone"); }
         }
-        var pic = packet["pic"];
-        if (!wantsFrames) { frame = null; }
-        else if (pic instanceof String) {
-            var bytes = decodeFrame(pic);
-            if (bytes != null) {
-                var image = frame;
-                if (image == null) { image = new Frame(); }
-                image.draw(bytes);
-                frame = image;
-                pictureAt = now;
-            }
-        }
-        nextPoll = now + (busy || lastRequest.equals("sync") ? 250 : (wantsFrames ? 1350 : 3200));
+        nextPoll = now + (busy || lastRequest.equals("sync") ? 100 : (wantsFrames ? 150 : 2200));
+        if (!wantsFrames) { clearPreview(); }
+        else if (lastRequest.equals("frame")) { acceptFrame(packet,now); }
         if (!queued.equals("")) {
             var op = queued;
             queued = "";
@@ -166,6 +233,97 @@ class StillcueView extends PhoneView {
         }
         WatchUi.requestUpdate();
     }
+
+    private function restoreColor() as Void {
+        liveID = 0;
+        quick = false;
+        legacy = true;
+        resolution = 48;
+        nextPoll = System.getTimer();
+    }
+
+    private function displayScan(encoded as String) as Boolean {
+        var bitmap = viewfinderImage(encoded);
+        if (bitmap == null) { restoreColor(); return false; }
+        painter.stop();
+        incoming = null;
+        buffer = null;
+        frame = null;
+        photoFrame = bitmap;
+        pictureAt = System.getTimer();
+        missed = 0;
+        WatchUi.requestUpdate();
+        return true;
+    }
+
+    private function acceptFrame(packet as Reply, now as Number) as Void {
+        var elapsed = now-askedAt;
+        var jpeg = packet["jpg"];
+        var rgb = packet["rgb"];
+        var pic = packet["pic"];
+        if (quick && jpeg instanceof String) {
+            if (!displayScan(jpeg)) { return; }
+            streamLimit = 6;
+        } else {
+            var bytes = rgb instanceof String ? decodeColor(rgb) :
+                        (pic instanceof String ? decodeFrame(pic) : null);
+            if (bytes == null) { return; }
+            if (quick) { restoreColor(); }
+            frameArrived(bytes,elapsed);
+            streamLimit = 3;
+        }
+        if (integer(packet["live"]) != streamLimit) { return; }
+        var owner = integer(packet["id"]);
+        if (owner == null || owner <= 0) { return; }
+        liveID = owner;
+        liveIndex = 0;
+        lastPacket = now;
+        nextPoll = now + (elapsed > 850 ? 1500 : 900);
+    }
+
+    private function frameArrived(bytes as ByteArray, elapsed as Number) as Void {
+        var side = bytes.size() == 288 ? 24 : bytes.size() == 512 ? 32 : bytes.size() == 1152 ? 48 : 60;
+        if (side != 60) { resolution = nextSide(side,elapsed); }
+        if (incoming != null) { return; }
+        var target = buffer;
+        if (target == null) { target = new Frame(); buffer = target; }
+        target.prepare(side);
+        incoming = bytes;
+        scan = 0;
+        painter.start(method(:renderPreview),50,true);
+    }
+
+    function feedUpdate(packet as Reply) as Void {
+        if (!active || !wantsFrames || waiting != 0 || liveID == 0) { return; }
+        var now = System.getTimer();
+        if (now-askedAt > 5250) { return; }
+        if (quick) {
+            if (!scanPacket(packet,liveID,session,liveIndex,Time.now().value())) { return; }
+            if (!displayScan(packet["jpg"] as String)) { return; }
+        } else {
+            if (!livePacket(packet,liveID,session,liveIndex,Time.now().value())) { return; }
+            var data = decodeColor(packet["rgb"] as String);
+            if (data == null) { return; }
+            frameArrived(data,now-lastPacket);
+        }
+        liveIndex = integer(packet["i"]) as Number;
+        lastPacket = now;
+        if (liveIndex >= streamLimit || integer(packet["end"]) == 1) {
+            liveID = 0;
+            nextPoll = now;
+            if (!dragging && !ticking && zoomDue == 0 && queued.equals("")) { poll(now); }
+        } else { nextPoll = now+1050; }
+    }
+
+    private function poll(now as Number) as Void {
+        lastRequest = "frame";
+        askedAt = now;
+        liveID = 0;
+        if (quick) { ask("frame",{"x"=>192,"i"=>2}); }
+        else { ask("frame",{"x"=>resolution,"i"=>1}); }
+    }
+
+    private function hasPicture() as Boolean { return frame != null || photoFrame != null; }
 
     function tick() as Void {
         expire(12);
@@ -188,27 +346,43 @@ class StillcueView extends PhoneView {
         }
         if (notice.length() > 0 && now-noticeAt >= 2350) { notice = ""; dirty = true; }
         if (!queued.equals("") && now-queuedAt > 2000) { queued = ""; message("Tap again"); }
-        if (!practice && frame != null && now-pictureAt >= 6000) { frame = null; uncluttered = false; dirty = true; }
-        if (!practice && !ticking && waiting == 0 && now-nextPoll >= 0) {
-            lastRequest = "frame";
-            ask("frame",{});
+        if (!queued.equals("") && lastRequest.equals("frame") && retirePreview()) {
+            var action = queued;
+            queued = "";
+            sendAction(action);
+        }
+        if (hasPicture() && now-pictureAt >= 5000) {
+            photoFrame = null;
+            frame = null;
+            uncluttered = false;
+            dirty = true;
+        }
+        // A missed image can be retried with a smaller format. A camera
+        // action must never be retried, even when its reply does not arrive.
+        if (quick && waiting != 0 && lastRequest.equals("frame") && now-askedAt >= 2250 && retirePreview()) {
+            missed++;
+            if (missed >= 2) { restoreColor(); }
+            nextPoll = now;
+        }
+        if (zoomDue != 0 && now-zoomDue >= 0 && !busy && !dragging &&
+            (waiting == 0 || (lastRequest.equals("frame") && queued.equals("")))) {
+            zoomDue = 0;
+            if (selected != zoom) { sendAction("magnify"); }
+        }
+        if (!ticking && !dragging && waiting == 0 && zoomDue == 0 && now-nextPoll >= 0) {
+            poll(now);
         }
         if (dirty) { WatchUi.requestUpdate(); }
     }
 
     private function sendAction(op as String) as Void {
-        if (practice) {
-            if (op.equals("photo")) { message("Practice"); }
-            if (op.equals("start")) { recording = true; recordBegan = System.getTimer(); }
-            if (op.equals("stop")) { recording = false; }
-            if (op.equals("zoom")) { zoom = zoom%3+1; }
-            if (op.equals("flip")) { front = !front; message(front ? "Front" : "Rear"); }
-            pulse();
-        } else if (waiting == 0) {
+        if (waiting == 0 || (lastRequest.equals("frame") && retirePreview())) {
+            liveID = 0;
             lastRequest = op;
             notice = "";
-            if (op.equals("flip") || op.equals("zoom")) { frame = null; }
-            if (op.equals("zoom")) { ask(op,{"x"=>zoom%3+1}); }
+            if (op.equals("flip") || op.equals("zoom")) { clearPreview(); }
+            if (op.equals("zoom")) { ask(op,{"x"=>zoom/10%3+1}); }
+            else if (op.equals("magnify")) { ask(op,{"x"=>selected}); }
             else { ask(op,{}); }
         } else if (lastRequest.equals("frame") && queued.equals("")) {
             queued = op;
@@ -217,7 +391,46 @@ class StillcueView extends PhoneView {
         WatchUi.requestUpdate();
     }
 
+    function drag(kind as WatchUi.DragType, x as Number) as Boolean {
+        if (!wheel) { return false; }
+        if (kind == WatchUi.DRAG_TYPE_START) {
+            anchor = selected;
+            touch = x;
+            dragging = true;
+        }
+        if (dragging) {
+            selected = scrubZoom(anchor,x-touch,lower,upper);
+            if (kind == WatchUi.DRAG_TYPE_STOP) {
+                dragging = false;
+                ignoreTapUntil = System.getTimer()+260;
+                zoomDue = System.getTimer()+50;
+            }
+        }
+        WatchUi.requestUpdate();
+        return true;
+    }
+
+    // Short flicks can be reported as a swipe without an intervening drag.
+    function swipe(direction as WatchUi.SwipeDirection) as Boolean {
+        if (!wheel) { return false; }
+        if (System.getTimer()-ignoreTapUntil >= 0 && !dragging) {
+            var forward = direction == WatchUi.SWIPE_LEFT || direction == WatchUi.SWIPE_UP;
+            selected = scrubZoom(selected,forward ? -30 : 30,lower,upper);
+            zoomDue = System.getTimer()+80;
+            WatchUi.requestUpdate();
+        }
+        return true;
+    }
+
+    private function dismissZoom() as Void {
+        wheel = false;
+        dragging = false;
+        if (zoom != selected) { zoomDue = System.getTimer()+50; }
+        WatchUi.requestUpdate();
+    }
+
     function shutter() as Void {
+        if (wheel) { dismissZoom(); return; }
         if (!active) { connect(); return; }
         if (ticking) { ticking = false; message("Cancelled"); return; }
         if (locked()) { return; }
@@ -238,19 +451,26 @@ class StillcueView extends PhoneView {
     function tap(x as Number, y as Number) as Void {
         if (!active) {
             if (waiting != 0) {
-                if (y > 212 && y < 307) { transportError(waiting); }
-            } else if (y > 301) { practiceMode(); }
-            else if (y > 217 && x > 66 && x < 324) { connect(); }
+                if (y > 212 && y < 307) { cancelled = true; transportError(waiting); }
+            } else if (y > 217 && y < 311 && x > 66 && x < 324) { connect(); }
+            return;
+        }
+        if (wheel) {
+            if (System.getTimer()-ignoreTapUntil < 0) { return; }
+            if (y >= 192 && y <= 277) {
+                selected = scrubZoom(selected,(195-x)/2,lower,upper);
+                zoomDue = System.getTimer()+80;
+                WatchUi.requestUpdate();
+            } else { dismissZoom(); }
             return;
         }
         if (y >= 252 && x >= 125 && x <= 265) { shutter(); return; }
-        if (frame != null && !ticking && ((x >= 110 && x <= 280 && y > 69 && y < 252) || uncluttered)) {
+        if (hasPicture() && !ticking && ((x >= 110 && x <= 280 && y > 69 && y < 252) || uncluttered)) {
             uncluttered = !uncluttered;
             WatchUi.requestUpdate();
             return;
         }
         if (locked() || ticking || recording) { return; }
-        if (y < 65 && practice) { back(); return; }
         if (y < 67 || y > 253) { return; }
         if (x < 110) {
             if (y < 172) { sendAction("flip"); }
@@ -259,7 +479,10 @@ class StillcueView extends PhoneView {
                 message(DELAYS[delay] == 0 ? "Timer off" : DELAYS[delay].toString()+" sec");
             }
         } else if (x > 280) {
-            if (y < 172) { sendAction("zoom"); }
+            if (y < 172) {
+                if (continuous) { selected = zoom; wheel = true; WatchUi.requestUpdate(); }
+                else { sendAction("zoom"); }
+            }
             else if (supportsVideo) {
                 video = !video;
                 message(video ? "Video" : "Photo");
@@ -268,8 +491,8 @@ class StillcueView extends PhoneView {
     }
 
     function back() as Boolean {
+        if (wheel) { dismissZoom(); return true; }
         if (ticking) { ticking = false; message("Cancelled"); return true; }
-        if (practice) { reset(); WatchUi.requestUpdate(); return true; }
         if (recording) { shutter(); return true; }
         return false;
     }
@@ -298,7 +521,6 @@ class StillcueView extends PhoneView {
         } else {
             fit(dc,195,196,346,small,status.length() == 0 ? "Open Camera in Fieldpin" : status,SUBTLE);
             button(dc,257,"Connect",ACCENT);
-            label(dc,195,327,small,"Practice",INK);
         }
     }
 
@@ -317,7 +539,7 @@ class StillcueView extends PhoneView {
             line(dc,l+a*15,y+a*4,l+a*4,y+a*7,4,color);
             line(dc,l+a*15,y+a*4,l+a*17,y+a*15,4,color);
         }
-        label(dc,r,y,small,zoom.toString()+"×",color);
+        fit(dc,r,y,62,small,zoomLabel(zoom),color);
         y = 223;
         disc(dc,l,y,33,BLACK);
         if (delay == 0) {
@@ -337,31 +559,49 @@ class StillcueView extends PhoneView {
         }
     }
 
+    private function drawWheel(dc as Dc) as Void {
+        disc(dc,195,490,306,BLACK);
+        for (var k = -14; k <= 14; k++) {
+            var n = k+selected;
+            if (n < lower || n > upper) { continue; }
+            var x = 195+k*12;
+            var y = 199+k*k/4;
+            var h = k == 0 ? 31 : (n%10 == 0 ? 23 : (n%5 == 0 ? 16 : 10));
+            line(dc,x,y,x-k/3,y+h,k == 0 ? 5 : 3,k == 0 ? ACCENT : INK);
+        }
+        label(dc,195,259,title,zoomLabel(selected),INK);
+        capsule(dc,195,321,142,56,ACCENT);
+        label(dc,195,321,small,"Done",BLACK);
+    }
+
     function onUpdate(dc as Dc) as Void {
         begin(dc);
         if (!active) { prompt(dc); return; }
         var image = frame;
-        if (image != null) {
+        var viewfinder = photoFrame;
+        if (viewfinder != null) {
+            dc.drawScaledBitmap(0,0,dc.getWidth(),dc.getHeight(),viewfinder);
+        } else if (image != null) {
             // Fill the round screen, preserving the portrait image's aspect.
             // The shutter and shortcuts are overlaid, never separate columns.
-            var z = practice ? zoom : 1;
             var size = dc.getWidth();
-            var w = size*z;
-            var h = (w*4+2)/3;
+            var w = size;
+            var h = image.bitmap.getHeight() == 80 ? (w*4+2)/3 : w;
             dc.drawScaledBitmap((size-w)/2,(size-h)/2,w,h,image.bitmap);
         } else {
             lens(dc,195,146,ACCENT,BLACK);
             label(dc,195,194,small,wantsFrames ? "Waiting" : "Ready",SUBTLE);
         }
-        var text = practice ? "Practice" : (front ? "Front" : "Rear");
+        if (wheel) { drawWheel(dc); return; }
+        var text = front ? "Front" : "Rear";
         if (notice.length() > 0) { text = notice; }
         if (locked()) { text = "Working"; }
         if (recording) { text = elapsedText((System.getTimer()-recordBegan)/1000); }
-        if (!uncluttered || practice || recording || locked() || notice.length() > 0) {
+        if (!uncluttered || recording || locked() || notice.length() > 0) {
             var width = dc.getTextWidthInPixels(text,small)/scale + 30;
             if (width > 216) { width = 216; }
             capsule(dc,195,45,width,40,BLACK);
-            fit(dc,195,45,190,small,text,practice || recording || notice.length() > 0 ? ACCENT : INK);
+            fit(dc,195,45,190,small,text,recording || notice.length() > 0 ? ACCENT : INK);
         }
         if (ticking) {
             disc(dc,195,175,65,BLACK);

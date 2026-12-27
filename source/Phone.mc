@@ -21,12 +21,19 @@ function currentReply(packet as Reply, expected as Number, now as Number) as Boo
         t != null && t >= now-30 && t <= now+30 && (packet["op"] instanceof String);
 }
 
+function freshCameraHint(packet as Reply, now as Number) as Boolean {
+    var stamp = integer(packet["t"]);
+    return "cameraReady".equals(packet["op"]) && integer(packet["v"]) == 1 &&
+        stamp != null && stamp >= now-10 && stamp <= now+5;
+}
+
 // One outstanding request. Start, action and reply all belong to this screen.
 // There is no automatic replay of a button press after the watch reconnects.
 class PhoneView extends Dial {
     var session as Number = 0;
     var waiting as Number = 0;
     private var sequence as Number;
+    private var delivered as Number = 0;
     private var sentAt as Number = 0;
     private var listening as Boolean = false;
 
@@ -56,6 +63,7 @@ class PhoneView extends Dial {
         }
         sequence = (sequence % 1073741822) + 1;
         waiting = sequence;
+        delivered = 0;
         sentAt = Time.now().value();
         args["op"] = op;
         args["sid"] = session;
@@ -67,6 +75,18 @@ class PhoneView extends Dial {
         } catch (e) {
             transportError(sequence);
         }
+    }
+
+    function transmitted(id as Number) as Void {
+        if (id == waiting) { delivered = id; }
+    }
+
+    // An action may retire an already delivered preview request. Any late
+    // image has its old id and cannot be mistaken for an action response.
+    function retirePreview() as Boolean {
+        if (waiting == 0 || delivered != waiting) { return false; }
+        waiting = 0;
+        return true;
     }
 
     function expire(seconds as Number) as Void {
@@ -84,12 +104,17 @@ class PhoneView extends Dial {
         }
     }
 
+    function feedUpdate(packet as Reply) as Void {}
+    function cameraReady() as Void {}
+
     function fromPhone(msg as Communications.PhoneAppMessage) as Void {
         var value = msg.data;
         if (!(value instanceof Dictionary)) { return; }
         var packet = value as Reply;
-        if (!listening ||
-            !currentReply(packet,waiting,Time.now().value())) { return; }
+        if (!listening) { return; }
+        if (freshCameraHint(packet,Time.now().value())) { cameraReady(); return; }
+        if ("rgb".equals(packet["op"]) || "jpg".equals(packet["op"])) { feedUpdate(packet); return; }
+        if (!currentReply(packet,waiting,Time.now().value())) { return; }
         var sid = integer(packet["sid"]);
         if (sid == null || sid < 0) { return; }
         waiting = 0;
@@ -111,6 +136,6 @@ class Delivery extends Communications.ConnectionListener {
         id = request;
     }
 
-    function onComplete() as Void {}
+    function onComplete() as Void { owner.transmitted(id); }
     function onError() as Void { owner.transportError(id); }
 }

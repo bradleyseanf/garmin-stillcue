@@ -1,22 +1,28 @@
-# Using Stillcue
+# Stillcue
 
-Install Garmin Connect and Fieldpin on your iPhone. Pair a watch in Garmin Connect, then choose that watch in Fieldpin. Stillcue operates Fieldpin's own foreground camera. Apple's Camera app can stay closed.
+Pair your Venu 4 in [Garmin Connect](https://apps.apple.com/app/id583446403), then select and confirm it in [Fieldpin](https://github.com/bradleyseanf/fieldpin-ios). Open **Camera** in Fieldpin and allow camera and add-to-Photos access. Keep Fieldpin in the foreground and open Stillcue on the watch.
 
-Choose Watch preview on the Camera page. Camera options also lets you turn on sound for videos. Allow camera access and permission to add to Photos. Prop the iPhone upright, keep Fieldpin open and launch Stillcue. Tap Connect if it hasn’t connected automatically.
+## Take the shot
 
 | Watch control | Action |
 | --- | --- |
-| Top left | Switch front and rear lenses |
-| Top right | Cycle 1×, 2× and 3× digital zoom |
-| Lower left | Cycle a 3 or 10 second delay and no delay |
-| Lower right | Select video or photo mode |
-| Center of the viewfinder | Hide or show the side controls |
-| Shutter or upper button | Capture, cancel the countdown or stop recording |
+| White shutter or upper button | Take a photo, cancel a countdown or start and stop video |
+| Upper left | Switch between front and rear cameras |
+| Zoom value | Open the dial, then drag, swipe or tap its scale |
+| Timer | Choose a 3 or 10 second delay or switch the timer off |
+| Video camera | Switch between video and photo |
+| Center of the image | Hide or show the side controls |
 
-The lens controls lock during capture. The recording timer reflects the phone’s last confirmed state. Bluetooth adds latency after a tap or countdown. If a response is missing, check Fieldpin before trying another shot. You can stop a video directly on the iPhone.
+Tap outside the zoom scale or press Back to close it. Available zoom depends on the lens and iPhone. Set video sound and **Live view** in Fieldpin’s camera options. Microphone access is optional.
 
-## What leaves the iPhone
+Stillcue controls Fieldpin’s camera. It can’t operate Apple’s Camera app. The iPhone screen shows the wider composition. A center crop fits into the round watch face. The illustration in the readme is a simulator test pattern.
 
-Full photos and videos go to Photos. If you enable watch previews, Fieldpin samples a 60 by 80 grayscale view, four shades per pixel. The update rate depends on your Bluetooth link. Previews fill the round screen with a center crop, may lag and aren't stored by Stillcue. The illustration in Practice mode is drawn locally.
+## What travels
 
-The watch sends short, dated commands to the selected phone app using the Garmin SDK. The camera has to be open and active on the phone to accept them. The shutter doesn't retry on a timeout. Leaving the screen closes the camera. Unlock and reopen Fieldpin to begin another session.
+Fieldpin sends small color frames through Garmin’s mobile SDK while the chosen watch requests them. Each frame stands alone. Image detail varies with motion and connection speed. An older build or an unsupported decoder can show a lower resolution image. Bluetooth latency and an occasional dropped frame are expected.
+
+Full photos and videos save on the iPhone. System photo sync follows your Photos settings. Stillcue keeps the viewfinder in memory and does not save pictures on the watch. There is no publisher relay or analytics.
+
+## Connection checks
+
+If the watch says **Check phone**, inspect the iPhone before repeating the shot. The shutter does not automatically retry. Use the iPhone to stop a video if the watch disconnects. If the view stalls, check that Live view is on, leave Camera, reopen it and open Stillcue again. Keep the phone unlocked and the camera screen visible.
