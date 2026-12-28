@@ -23,6 +23,7 @@ class ShutterInput extends WatchUi.BehaviorDelegate {
         return true;
     }
 
+    (:dragAPI)
     function onDrag(evt as DragEvent) as Boolean {
         return view.drag(evt.getType(),(evt.getCoordinates()[0]/view.scale).toNumber());
     }
@@ -32,9 +33,11 @@ class ShutterInput extends WatchUi.BehaviorDelegate {
     }
 
     function onKey(evt as KeyEvent) as Boolean {
-        if (evt.getKey() != WatchUi.KEY_ENTER) { return false; }
-        view.shutter();
-        return true;
+        var key = evt.getKey();
+        if (key == WatchUi.KEY_UP) { return view.stepControl(-1); }
+        if (key == WatchUi.KEY_DOWN) { return view.stepControl(1); }
+        if (key == WatchUi.KEY_ENTER) { view.pressControl(); return true; }
+        return false;
     }
 
     function onBack() as Boolean { return view.back(); }

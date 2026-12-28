@@ -9,6 +9,14 @@ function nativeImages() as Boolean {
     return (Application has :DynamicResource);
 }
 
+// Fieldpin 1.2 accepts only these two reference grids. Its fine-detail
+// updates cover a circle, so rectangular watches use the full JPEG instead.
+// Small MIP displays keep the smaller JPEG canvas and its lower memory cost.
+function finderWidth(width as Number, height as Number, jpeg as Boolean) as Number {
+    if (!jpeg || width != height || width < 360) { return 0; }
+    return width <= 390 ? 390 : 454;
+}
+
 function appendQuantizer(header as ByteArray, n as Number, table as ByteArray, scale as Number) as Void {
     header.addAll([255,219,0,67]b);
     header.add(n);
@@ -72,14 +80,15 @@ function scanBytes(encoded as String) as ByteArray? {
 }
 
 function decodeScan(data as ByteArray) as WatchUi.BitmapResource? {
-    if (!(Application has :DynamicResource)) { return null; }
-    try {
-        var bytes = restoreScan(data);
-        if (bytes == null) { return null; }
-        var value = DynamicResource.build({:type=>DynamicResource.TYPE_IMAGE,:data=>bytes});
-        if (value instanceof WatchUi.BitmapResource &&
-            value.getWidth() == data[0] && value.getHeight() == data[0]) { return value; }
-    } catch (e) { /* A damaged frame must never take down the shutter. */ }
+    if (Application has :DynamicResource) {
+        try {
+            var bytes = restoreScan(data);
+            if (bytes == null) { return null; }
+            var value = DynamicResource.build({:type=>DynamicResource.TYPE_IMAGE,:data=>bytes});
+            if (value instanceof WatchUi.BitmapResource &&
+                value.getWidth() == data[0] && value.getHeight() == data[0]) { return value; }
+        } catch (e) { /* A damaged frame must never take down the shutter. */ }
+    }
     return null;
 }
 
@@ -149,8 +158,9 @@ function composeTiles(data as ByteArray, key as Number, base as WatchUi.BitmapRe
         var patches = decodeScan(data.slice(count+4,null));
         if (patches == null) { return null; }
         var layer = saved;
-        if (layer == null || layer.getWidth() != size || layer.getHeight() != size) {
-            layer = Graphics.createBufferedBitmap({:width=>size,:height=>size}).get() as Graphics.BufferedBitmap;
+        if (layer == null || layer.getDc().getWidth() != size || layer.getDc().getHeight() != size) {
+            layer = previewBitmap(size,size);
+            if (layer == null) { return null; }
         }
         var dc = layer.getDc();
         dc.drawBitmap(0,0,base);
@@ -174,13 +184,25 @@ function composeTiles(data as ByteArray, key as Number, base as WatchUi.BitmapRe
 // Interpolate on the watch's graphics surface instead of enlarging each
 // sensor sample to a square of solid pixels.
 function drawFinder(dc as Dc, image as Graphics.BitmapType, width as Number) as Void {
-    try {
-        var transform = new Graphics.AffineTransform();
-        transform.scale(dc.getWidth().toFloat()/width,dc.getHeight().toFloat()/width);
-        dc.drawBitmap2(0,0,image,{:filterMode=>Graphics.FILTER_MODE_BILINEAR,:transform=>transform});
-    } catch (e) {
-        dc.drawScaledBitmap(0,0,dc.getWidth(),dc.getHeight(),image);
+    drawPreview(dc,image,0,0,width,width,dc.getWidth());
+}
+
+// Keep the same crop as the width-based control grid. Offsets and the
+// five-pixel overscan are supplied in source pixels by FinderSurface.
+function drawPreview(dc as Dc, image as Graphics.BitmapType, x as Number, y as Number,
+                     width as Number, height as Number, size as Number) as Void {
+    if (Graphics has :AffineTransform && dc has :drawBitmap2 && Graphics has :FILTER_MODE_BILINEAR) {
+        try {
+            var transform = new Graphics.AffineTransform();
+            var factor = size.toFloat()/width;
+            transform.scale(factor,factor);
+            dc.drawBitmap2(x*factor,y*factor,image,{:filterMode=>Graphics.FILTER_MODE_BILINEAR,:transform=>transform});
+            return;
+        } catch (e) {}
     }
+    if (dc has :drawScaledBitmap) {
+        dc.drawScaledBitmap(x*size/width,y*size/width,size,size*height/width,image);
+    } else { dc.drawBitmap((size-width)/2,(size-height)/2,image); }
 }
 
 function scanPacket(packet as Reply, id as Number, sid as Number, last as Number, now as Number) as Boolean {

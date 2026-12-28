@@ -1,9 +1,15 @@
 import Toybox.Lang;
 import Toybox.StringUtil;
+import Toybox.System;
 import Toybox.Test;
 
 (:test)
 class TestCard {
+    static function detail() as Boolean {
+        var screen = System.getDeviceSettings();
+        return finderWidth(screen.screenWidth,screen.screenHeight,nativeImages()) != 0;
+    }
+
     static function make(side as Number) as ByteArray {
         // Four zero luma blocks and two zero chroma blocks per MCU.
         var data = [64,50]b;
@@ -15,7 +21,7 @@ class TestCard {
 
 (:test)
 function nativeCards(logger as Logger) as Boolean {
-    if (!nativeImages()) { return false; }
+    if (!nativeImages()) { return decodeScan(TestCard.make(64)) == null; }
     for (var side = 64; side <= 192; side += 32) {
         var data = TestCard.make(side);
         var encoded = StringUtil.convertEncodedString(data,{

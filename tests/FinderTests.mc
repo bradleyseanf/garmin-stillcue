@@ -38,6 +38,7 @@ function finderBounds(logger as Logger) as Boolean {
 
 (:test)
 function finderReferenceAndMotion(logger as Logger) as Boolean {
+    if (!TestCard.detail()) { return previewNegotiation(logger); }
     var layer = new FinderSurface(454);
     var first = [3,255,255]b;
     first.addAll(TestCard.make(144));
@@ -68,6 +69,7 @@ function finderReferenceAndMotion(logger as Logger) as Boolean {
 
 (:test)
 function finderFullAtlas(logger as Logger) as Boolean {
+    if (!TestCard.detail()) { return colorBlock(logger); }
     var layer = new FinderSurface(390);
     var first = [3,0,1]b;
     first.addAll(TestCard.make(160));

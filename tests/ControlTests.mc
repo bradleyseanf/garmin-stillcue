@@ -153,3 +153,61 @@ function countdownCancelsOnSessionChange(logger as Logger) as Boolean {
     Test.assertEqual(0,view.starts);
     return true;
 }
+
+(:test)
+function buttonShutterAndTimer(logger as Logger) as Boolean {
+    var view = new ControlCamera();
+    view.tap(195,395);
+    Test.assertEqual(0,view.photos);
+    view.stepControl(1);
+    view.pressControl(); // timer
+    view.pressControl(); // shutter
+    Test.assertEqual(0,view.photos);
+    Test.assert(view.back()); // cancel the countdown
+    view.stepControl(1);
+    Test.assert(view.back()); // return focus to the shutter
+    Test.assert(!view.back());
+    view.pressControl();
+    view.tickAt(System.getTimer()+3050);
+    Test.assertEqual(1,view.photos);
+    Test.assertEqual(0,view.starts);
+    return true;
+}
+
+(:test)
+function buttonLensAndZoom(logger as Logger) as Boolean {
+    var view = new ControlCamera();
+    view.stepControl(1);
+    view.stepControl(1);
+    view.pressControl();
+    Test.assertEqual("flip",view.operation);
+    view.reply();
+    view.stepControl(-1);
+    view.stepControl(-1);
+    view.pressControl(); // zoom
+    view.stepControl(-1);
+    view.stepControl(-1);
+    view.stepControl(1);
+    view.pressControl(); // done
+    view.tickAt(System.getTimer()+350);
+    Test.assertEqual("magnify",view.operation);
+    Test.assertEqual(11,view.setting);
+    Test.assertEqual(0,view.photos);
+    Test.assertEqual(0,view.starts);
+    return true;
+}
+
+(:test)
+function buttonVideoAndStop(logger as Logger) as Boolean {
+    var view = new ControlCamera();
+    view.stepControl(-1);
+    view.pressControl();
+    view.pressControl();
+    Test.assertEqual(1,view.starts);
+    view.cameraReply("video",1);
+    view.stepControl(-1);
+    view.pressControl();
+    Test.assertEqual("stop",view.operation);
+    Test.assertEqual(0,view.photos);
+    return true;
+}

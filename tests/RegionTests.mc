@@ -42,14 +42,15 @@ function boundsAndReference(logger as Logger) as Boolean {
 
 (:test)
 function updateAtlas(logger as Logger) as Boolean {
+    if (!nativeImages()) { return decodeScan(TestCard.make(192)) == null; }
     var base = decodeScan(TestCard.make(192));
     if (base == null) { return false; }
     var first = TestRegion.make(192,1);
     first[4] = 143;
     var layer = composeTiles(first,0,base,null);
     if (layer == null) { return false; }
-    Test.assertEqual(192,layer.getWidth());
-    Test.assertEqual(192,layer.getHeight());
+    Test.assertEqual(192,layer.getDc().getWidth());
+    Test.assertEqual(192,layer.getDc().getHeight());
     for (var n = 16; n <= 36; n+=4) {
         var patch = TestRegion.make(192,n);
         Test.assert(composeTiles(patch,0,base,layer) == layer);
@@ -62,7 +63,7 @@ function updateAtlas(logger as Logger) as Boolean {
     if (smaller == null) { return false; }
     var next = composeTiles(TestRegion.make(112,4),0,smaller,layer);
     if (next == null) { return false; }
-    Test.assertEqual(112,next.getWidth());
+    Test.assertEqual(112,next.getDc().getWidth());
     return true;
 }
 

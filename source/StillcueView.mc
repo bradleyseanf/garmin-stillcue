@@ -9,6 +9,8 @@ class StillcueView extends PhoneView {
     private var clock as Timer.Timer;
     private var big as Graphics.FontType;
     private var frame as Frame?;
+    private var jpegCapable as Boolean = false;
+    private var detailWidth as Number = 0;
     private var detail as Boolean = false;
     private var surface as FinderSurface?;
     private var photoFrame as WatchUi.BitmapResource?;
@@ -46,8 +48,12 @@ class StillcueView extends PhoneView {
     private var upper as Number = 30;
     private var continuous as Boolean = false;
     private var wheel as Boolean = false;
+    // Button navigation moves clockwise from the shutter around the side controls.
+    private var focus as Number = 0;
     private var selected as Number = 10;
+    (:dragAPI)
     private var touch as Number = 0;
+    (:dragAPI)
     private var anchor as Number = 0;
     private var dragging as Boolean = false;
     private var ignoreTapUntil as Number = 0;
@@ -75,6 +81,9 @@ class StillcueView extends PhoneView {
 
     function initialize() {
         PhoneView.initialize();
+        var screen = System.getDeviceSettings();
+        jpegCapable = nativeImages();
+        detailWidth = finderWidth(screen.screenWidth,screen.screenHeight,jpegCapable);
         clock = new Timer.Timer();
         painter = new Timer.Timer();
         big = WatchUi.loadResource(Rez.Fonts.Readout) as Graphics.FontType;
@@ -121,7 +130,7 @@ class StillcueView extends PhoneView {
         }
         scan = source.size() == 1200 ? image.drawRows(source,scan) : image.drawColor(source,scan);
         if (scan < 0) { clearPreview(); return; }
-        if (scan == image.bitmap.getHeight()) {
+        if (scan == image.height) {
             painter.stop();
             incoming = null;
             buffer = frame;
@@ -169,6 +178,7 @@ class StillcueView extends PhoneView {
         upper = 30;
         continuous = false;
         wheel = false;
+        focus = 0;
         dragging = false;
         zoomDue = 0;
         selected = 10;
@@ -184,7 +194,8 @@ class StillcueView extends PhoneView {
         reset();
         cancelled = false;
         lastRequest = "sync";
-        ask("sync",{"i"=>nativeImages() ? 7 : 1,"x"=>System.getDeviceSettings().screenWidth});
+        if (detailWidth > 0) { ask("sync",{"i"=>7,"x"=>detailWidth}); }
+        else { ask("sync",{"i"=>jpegCapable ? 2 : 1,"x"=>jpegCapable ? 192 : resolution}); }
         WatchUi.requestUpdate();
     }
 
@@ -232,14 +243,14 @@ class StillcueView extends PhoneView {
             meter = integer(packet["bench"]) == 1 ? new PreviewMeter(now) : null;
             probe = integer(packet["wire"]) == 1;
             smooth = integer(packet["motion"]) == 1;
-            detail = nativeImages() && integer(packet["detail"]) == 1 && carriesBytes(packet["probe"]);
+            detail = detailWidth > 0 && integer(packet["detail"]) == 1 && carriesBytes(packet["probe"]);
             if (detail) { binary = true; probe = false; }
         }
         front = integer(packet["front"]) == 1;
         readZoom(packet,factor);
         supportsVideo = integer(packet["movie"]) == 1;
         wantsFrames = integer(packet["preview"]) == 1;
-        quick = !legacy && nativeImages() && integer(packet["codec"]) == 2;
+        quick = !legacy && jpegCapable && integer(packet["codec"]) == 2;
         tiles = quick && !plain && integer(packet["tiles"]) == 1;
         busy = "busy".equals(mode);
         recording = "video".equals(mode);
@@ -250,6 +261,7 @@ class StillcueView extends PhoneView {
             video = true;
         }
         if (!supportsVideo) { video = false; }
+        if (recording || (focus == 4 && !supportsVideo)) { focus = 0; }
         // A phone capture can start and finish between arming and expiry.
         // Cancel on the first conflicting reply, even if ready returns later.
         if (ticking && !timerValid()) { ticking = false; message("Cancelled"); }
@@ -319,7 +331,7 @@ class StillcueView extends PhoneView {
 
     private function displayDetail(value as Object?) as Boolean {
         var layer = surface;
-        if (layer == null) { layer = new FinderSurface(System.getDeviceSettings().screenWidth); }
+        if (layer == null) { layer = new FinderSurface(detailWidth); }
         retireMotion();
         if (!(value instanceof ByteArray) || !layer.receive(value)) {
             retryDetail();
@@ -496,7 +508,7 @@ class StillcueView extends PhoneView {
         var args = {"x"=>quick ? 192 : resolution,"i"=>format} as Fields;
         if (quick && detail) {
             args["i"] = 7;
-            args["x"] = System.getDeviceSettings().screenWidth;
+            args["x"] = detailWidth;
             var layer = surface;
             if (layer != null && layer.serial != 0) { args["r"] = layer.serial; }
         }
@@ -601,6 +613,7 @@ class StillcueView extends PhoneView {
         WatchUi.requestUpdate();
     }
 
+    (:dragAPI)
     function drag(kind as WatchUi.DragType, x as Number) as Boolean {
         if (!wheel) { return false; }
         if (kind == WatchUi.DRAG_TYPE_START) {
@@ -660,7 +673,46 @@ class StillcueView extends PhoneView {
         return busy || !queued.equals("") || (waiting != 0 && !lastRequest.equals("frame"));
     }
 
+    function stepControl(direction as Number) as Boolean {
+        if (!active) { return false; }
+        if (wheel) {
+            selected = scrubZoom(selected,direction*6,lower,upper);
+            zoomDue = System.getTimer()+250;
+        } else {
+            if (locked() || ticking || recording) { return true; }
+            var count = supportsVideo ? 5 : 4;
+            focus = (focus+count+direction)%count;
+            uncluttered = false;
+        }
+        WatchUi.requestUpdate();
+        return true;
+    }
+
+    function pressControl() as Void {
+        if (focus == 0 || wheel || ticking || recording || !active) { shutter(); return; }
+        if (locked()) { return; }
+        var choice = focus;
+        focus = 0;
+        activateControl(choice);
+    }
+
+    private function activateControl(choice as Number) as Void {
+        if (choice == 1) {
+            delay = (delay+1)%DELAYS.size();
+            message(DELAYS[delay] == 0 ? "Timer off" : DELAYS[delay].toString()+" sec");
+        } else if (choice == 2) { sendAction("flip"); }
+        else if (choice == 3) {
+            if (continuous) { selected = zoom; wheel = true; WatchUi.requestUpdate(); }
+            else { sendAction("zoom"); }
+        } else if (choice == 4 && supportsVideo) {
+            video = !video;
+            message(video ? "Video" : "Photo");
+        }
+    }
+
     function tap(x as Number, y as Number) as Void {
+        if (y >= 390) { return; }
+        if (focus != 0) { focus = 0; WatchUi.requestUpdate(); }
         if (!active) {
             if (waiting != 0) {
                 if (y > 212 && y < 307) { cancelled = true; transportError(waiting); }
@@ -684,26 +736,13 @@ class StillcueView extends PhoneView {
         }
         if (locked() || ticking || recording) { return; }
         if (y < 67 || y > 253) { return; }
-        if (x < 110) {
-            if (y < 172) { sendAction("flip"); }
-            else {
-                delay = (delay+1)%DELAYS.size();
-                message(DELAYS[delay] == 0 ? "Timer off" : DELAYS[delay].toString()+" sec");
-            }
-        } else if (x > 280) {
-            if (y < 172) {
-                if (continuous) { selected = zoom; wheel = true; WatchUi.requestUpdate(); }
-                else { sendAction("zoom"); }
-            }
-            else if (supportsVideo) {
-                video = !video;
-                message(video ? "Video" : "Photo");
-            }
-        }
+        if (x < 110) { activateControl(y < 172 ? 2 : 1); }
+        else if (x > 280) { activateControl(y < 172 ? 3 : 4); }
     }
 
     function back() as Boolean {
         if (wheel) { dismissZoom(); return true; }
+        if (focus != 0) { focus = 0; WatchUi.requestUpdate(); return true; }
         if (ticking) { ticking = false; message("Cancelled"); return true; }
         if (recording) { shutter(); return true; }
         return false;
@@ -769,6 +808,9 @@ class StillcueView extends PhoneView {
                                 [px(r+19),px(y+11)],[px(r+10),px(y+6)]]);
             }
         }
+        if (focus != 0) {
+            ring(dc,focus <= 2 ? l : r,focus == 2 || focus == 3 ? 123 : 223,34,4,ACCENT);
+        }
     }
 
     private function drawWheel(dc as Dc) as Void {
@@ -794,29 +836,32 @@ class StillcueView extends PhoneView {
         var updated = patchFrame;
         var lead = earlier;
         var layer = surface;
+        var size = dc.getWidth();
+        if (dc.getHeight() > size) { dc.setClip(0,0,size,size); }
         if (layer != null && layer.picture != null) {
             layer.paint(dc);
         } else if (lead != null) {
             drawFinder(dc,lead,lead.getWidth());
         } else if (updated != null) {
-            drawFinder(dc,updated,updated.getWidth());
+            drawFinder(dc,updated,updated.getDc().getWidth());
         } else if (viewfinder != null) {
             drawFinder(dc,viewfinder,viewfinder.getWidth());
         } else if (image != null) {
             // Fill the round screen, preserving the portrait image's aspect.
             // The shutter and shortcuts are overlaid, never separate columns.
-            var size = dc.getWidth();
-            var w = size;
-            var h = image.bitmap.getHeight() == 80 ? (w*4+2)/3 : w;
-            dc.drawScaledBitmap((size-w)/2,(size-h)/2,w,h,image.bitmap);
+            image.paint(dc);
         } else {
             lens(dc,195,146,ACCENT,BLACK);
             label(dc,195,194,small,wantsFrames ? "Waiting" : "Ready",SUBTLE);
         }
+        if (dc.getHeight() > size) { dc.clearClip(); }
         if (hasPicture() && meter != null) { meter.painted(); }
         if (wheel) { drawWheel(dc); return; }
         var text = front ? "Front" : "Rear";
         if (notice.length() > 0) { text = notice; }
+        if (focus != 0) {
+            text = focus == 1 ? "Timer" : focus == 2 ? "Flip" : focus == 3 ? "Zoom" : (video ? "Photo" : "Video");
+        }
         if (locked()) { text = "Working"; }
         if (recording) { text = elapsedText((System.getTimer()-recordBegan)/1000); }
         if (!uncluttered || recording || locked() || notice.length() > 0) {

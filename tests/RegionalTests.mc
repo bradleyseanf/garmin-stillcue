@@ -25,6 +25,7 @@ function regionalBounds(logger as Logger) as Boolean {
 
 (:test)
 function regionalTransfer(logger as Logger) as Boolean {
+    if (!TestCard.detail()) { return cameraLiveFeed(logger); }
     var layer = new FinderSurface(454);
     var first = [3,255,255]b;
     first.addAll(TestCard.make(192));

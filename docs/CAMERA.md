@@ -1,6 +1,12 @@
 # Stillcue
 
-Pair your Venu 4 in [Garmin Connect](https://apps.apple.com/app/id583446403), then select and confirm it in [Fieldpin](https://github.com/bradleyseanf/fieldpin-ios). Open **Camera** in Fieldpin and allow camera and add-to-Photos access. Keep Fieldpin in the foreground and open Stillcue on the watch.
+Pair your Garmin watch in [Garmin Connect](https://apps.apple.com/app/id583446403), then select and confirm it in [Fieldpin](https://github.com/bradleyseanf/fieldpin-ios). Open **Camera** in Fieldpin and allow camera and add-to-Photos access. Keep Fieldpin in the foreground and open Stillcue on the watch.
+
+## Watch controls
+
+On a watch with buttons, press **Start** to shoot. **Down** moves clockwise through the controls and **Up** goes back. Press **Start** to select. In zoom mode, **Up** and **Down** change zoom by 0.1×. Press **Back** to return to the shutter.
+
+The watch chooses a preview format for its graphics hardware. Older models display fewer colors and less detail. If your touchscreen doesn’t support dragging, tap or swipe the zoom scale. Preview detail and Bluetooth speed do not change the saved photo.
 
 ## Take the shot
 

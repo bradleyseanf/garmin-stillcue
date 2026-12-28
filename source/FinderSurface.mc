@@ -59,10 +59,6 @@ class FinderSurface {
 
     function initialize(width as Number) { side = width+10; }
 
-    private function canvas() as Graphics.BufferedBitmap {
-        return Graphics.createBufferedBitmap({:width=>side,:height=>side}).get() as Graphics.BufferedBitmap;
-    }
-
     function receive(data as ByteArray) as Boolean {
         var regional = data.size() > 0 && data[0] == 4;
         var scan = regional ? regionalScan(data,serial,side) : -1;
@@ -74,7 +70,8 @@ class FinderSurface {
                 var image = decodeScan(data.slice(3,null));
                 if (image == null) { return false; }
                 var layer = picture;
-                if (layer == null) { layer = canvas(); }
+                if (layer == null) { layer = previewBitmap(side,side); }
+                if (layer == null) { return false; }
                 drawFinder(layer.getDc(),image,image.getWidth());
                 picture = layer;
                 serial = data[1]*256+data[2];
@@ -86,7 +83,8 @@ class FinderSurface {
                 var atlas = data[6] == 0 ? null : decodeScan(data.slice(scan,null));
                 if (atlas == null && data[6] > 0) { return false; }
                 var next = reserve;
-                if (next == null) { next = canvas(); }
+                if (next == null) { next = previewBitmap(side,side); }
+                if (next == null) { return false; }
                 drawRegions(next.getDc(),last,atlas,data,side);
                 reserve = last;
                 picture = next;
@@ -102,7 +100,8 @@ class FinderSurface {
             var target = last;
             if (x != 0 || y != 0) {
                 var spare = reserve;
-                if (spare == null) { spare = canvas(); }
+                if (spare == null) { spare = previewBitmap(side,side); }
+                if (spare == null) { return false; }
                 target = spare;
                 var draw = target.getDc();
                 draw.setColor(0,0);
@@ -153,6 +152,18 @@ class FinderSurface {
         if (phase >= points.size()) { finish(); }
     }
 
+    private function paintLayer(dc as Graphics.Dc, image as Graphics.BufferedBitmap,
+                                x as Number, y as Number) as Void {
+        var width = side-10;
+        if (dc.getWidth() == width) { dc.drawBitmap(x,y,image); }
+        else {
+            // Scale the final composition only. The stored canvas, motion and
+            // tile coordinates must always stay in the phone's reference grid.
+            var size = (dc.getWidth()*side+width/2)/width;
+            drawPreview(dc,image,x,y,side,side,size);
+        }
+    }
+
     function paint(dc as Graphics.Dc) as Void {
         var layer = picture;
         if (layer == null) { return; }
@@ -163,8 +174,8 @@ class FinderSurface {
             // draws last so fresh edge tiles cover unfilled old corners.
             var x = points[phase]-128-5;
             var y = points[phase+1]-128-5;
-            dc.drawBitmap(x,y,previous);
-            dc.drawBitmap(x-finalX,y-finalY,layer);
-        } else { dc.drawBitmap(-5,-5,layer); }
+            paintLayer(dc,previous,x,y);
+            paintLayer(dc,layer,x-finalX,y-finalY);
+        } else { paintLayer(dc,layer,-5,-5); }
     }
 }
