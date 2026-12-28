@@ -1,8 +1,8 @@
 # Stillcue
 
-[Stillcue on Connect IQ](https://apps.garmin.com/apps/799e2635-d4a8-4829-9fa4-aff3f39fd952) and [Fieldpin Watch Tools for iPhone](https://apps.apple.com/app/id6852918972) are coming to the stores. Garmin review is pending. The links may not open yet.
+Install [Stillcue on Connect IQ](https://apps.garmin.com/apps/799e2635-d4a8-4829-9fa4-aff3f39fd952) and [Fieldpin for iPhone](https://bradleyseanf.github.io/fieldpin-ios/support/#iphone).
 
-Once both apps are available, install them. Sync your watch in [Garmin Connect](https://apps.apple.com/app/id583446403). On an iPhone with iOS 17 or later, open **Fieldpin** and tap **Choose watch**. Select your watch in Garmin Connect and confirm it in Fieldpin. Leave Bluetooth on.
+Sync your watch in [Garmin Connect](https://apps.apple.com/app/id583446403). On an iPhone with iOS 17 or later, open **Fieldpin** and tap **Choose watch**. Select your watch in Garmin Connect and confirm it in Fieldpin. Leave Bluetooth on.
 
 In Fieldpin, choose **Camera** and **Open camera**. Allow camera access and permission to add to Photos. Keep your iPhone unlocked with the camera visible, then open Stillcue on your watch. Stillcue controls Fieldpin’s camera. Apple’s Camera app is separate.
 
